@@ -38,8 +38,9 @@ output "existing_cluster" {
 - `audit` (Attributes) Couchbase audit data. (see [below for nested schema](#nestedatt--audit))
 - `availability` (Attributes) (see [below for nested schema](#nestedatt--availability))
 - `cloud_provider` (Attributes) (see [below for nested schema](#nestedatt--cloud_provider))
+- `compatibility_type` (String) The client API the cluster is reachable through, either `couchbase` or `mongo`. Null for organizations that don't have MongoDB compatibility enabled.
 - `configuration_type` (String)
-- `connection_string` (String)
+- `connection_string` (String) For a MongoDB compatible cluster this is the MongoDB connection string, which is empty until the cluster can be connected to.
 - `couchbase_server` (Attributes) (see [below for nested schema](#nestedatt--couchbase_server))
 - `current_state` (String)
 - `deletion_protection` (Boolean)

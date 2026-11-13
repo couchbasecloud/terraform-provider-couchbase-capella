@@ -51,6 +51,33 @@ func TestZonesForState(t *testing.T) {
 	}
 }
 
+func TestCompatibilityTypeForState(t *testing.T) {
+	mongo := types.StringValue("mongo")
+	couchbase := types.StringValue("couchbase")
+
+	tests := []struct {
+		name                   string
+		apiCompatibilityType   types.String
+		knownCompatibilityType types.String
+		want                   types.String
+	}{
+		{name: "API value replaces unknown", apiCompatibilityType: mongo, knownCompatibilityType: types.StringUnknown(), want: mongo},
+		{name: "API value replaces null", apiCompatibilityType: couchbase, knownCompatibilityType: types.StringNull(), want: couchbase},
+		{name: "API value wins over known", apiCompatibilityType: mongo, knownCompatibilityType: couchbase, want: mongo},
+		{name: "API omits it, keep configured", apiCompatibilityType: types.StringNull(), knownCompatibilityType: couchbase, want: couchbase},
+		{name: "API omits it, unknown stays null", apiCompatibilityType: types.StringNull(), knownCompatibilityType: types.StringUnknown(), want: types.StringNull()},
+		{name: "API omits it, null stays null", apiCompatibilityType: types.StringNull(), knownCompatibilityType: types.StringNull(), want: types.StringNull()},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := compatibilityTypeForState(tt.apiCompatibilityType, tt.knownCompatibilityType); !got.Equal(tt.want) {
+				t.Fatalf("expected %v, got %v", tt.want, got)
+			}
+		})
+	}
+}
+
 func TestValidateZones(t *testing.T) {
 	aws := types.StringValue(string(clusterapi.Aws))
 	single := types.StringValue(string(clusterapi.Single))

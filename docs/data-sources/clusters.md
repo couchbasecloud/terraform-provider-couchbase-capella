@@ -40,7 +40,8 @@ Read-Only:
 - `audit` (Attributes) Couchbase audit data. (see [below for nested schema](#nestedatt--data--audit))
 - `availability` (Attributes) (see [below for nested schema](#nestedatt--data--availability))
 - `cloud_provider` (Attributes) - The cloud provider where the cluster will be hosted. For information about providers and supported regions, see: [Amazon Web Services](https://docs.couchbase.com/cloud/reference/aws.html) [Google Cloud Platform](https://docs.couchbase.com/cloud/reference/gcp.html) [Microsoft Azure](https://docs.couchbase.com/cloud/reference/azure.html) (see [below for nested schema](#nestedatt--data--cloud_provider))
-- `connection_string` (String) - ConnectionString specifies the Capella database endpoint for your client connection.
+- `compatibility_type` (String) The client API the cluster is reachable through, either `couchbase` or `mongo`. Null for organizations that don't have MongoDB compatibility enabled.
+- `connection_string` (String) - ConnectionString specifies the Capella database endpoint for your client connection. For a MongoDB compatible cluster this is the MongoDB connection string, which is empty until the cluster can be connected to.
 - `couchbase_server` (Attributes) (see [below for nested schema](#nestedatt--data--couchbase_server))
 - `current_state` (String) - **Valid Values**: `draft`, `deploying`, `scaling`, `upgrading`, `rebalancing`, `peering`, `destroying`, `healthy`, `degraded`, `turnedOff`, `turningOff`, `turningOn`, `deploymentFailed`, `scaleFailed`, `upgradeFailed`, `rebalanceFailed`, `peeringFailed`, `destroyFailed`, `offline`, `turningOffFailed`, `turningOnFailed`
 - `deletion_protection` (Boolean) - Indicates whether deletion protection is enabled for the cluster. When enabled, the cluster cannot be deleted.

@@ -20,7 +20,15 @@ func OneClusterSchema() schema.Schema {
 	capellaschema.AddAttr(attrs, "description", oneClusterBuilder, computedString())
 	capellaschema.AddAttr(attrs, "enable_private_dns_resolution", oneClusterBuilder, computedBool())
 	capellaschema.AddAttr(attrs, "deletion_protection", oneClusterBuilder, computedBool())
-	capellaschema.AddAttr(attrs, "connection_string", oneClusterBuilder, computedString())
+	connectionString := computedString()
+	capellaschema.AddAttr(attrs, "connection_string", oneClusterBuilder, connectionString)
+	connectionString.MarkdownDescription += capellaschema.MongoConnectionStringDescription
+
+	compatibilityType := computedString()
+	capellaschema.AddAttr(attrs, "compatibility_type", oneClusterBuilder, compatibilityType)
+	// Set after AddAttr because the field is not in the published OpenAPI spec yet.
+	compatibilityType.MarkdownDescription = "The client API the cluster is reachable through, either `couchbase` or `mongo`. " +
+		"Null for organizations that don't have MongoDB compatibility enabled."
 	capellaschema.AddAttr(attrs, "configuration_type", oneClusterBuilder, computedString())
 	capellaschema.AddAttr(attrs, "current_state", oneClusterBuilder, computedString())
 	capellaschema.AddAttr(attrs, "app_service_id", oneClusterBuilder, computedString())

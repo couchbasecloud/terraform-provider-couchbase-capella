@@ -9,6 +9,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
+	clusterapi "github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/api/cluster"
 	capellaschema "github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/schema"
 )
 
@@ -128,7 +129,19 @@ func ClusterSchema() schema.Schema {
 	})
 
 	capellaschema.AddAttr(attrs, "current_state", clusterBuilder, stringAttribute([]string{computed}))
-	capellaschema.AddAttr(attrs, "connection_string", clusterBuilder, stringAttribute([]string{computed}))
+	connectionString := stringAttribute([]string{computed})
+	capellaschema.AddAttr(attrs, "connection_string", clusterBuilder, connectionString)
+	connectionString.MarkdownDescription += capellaschema.MongoConnectionStringDescription
+
+	compatibilityType := stringAttribute(
+		[]string{optional, computed, useStateForUnknown, requiresReplaceIfConfigured},
+		stringvalidator.OneOf(string(clusterapi.CompatibilityTypeCouchbase), string(clusterapi.CompatibilityTypeMongo)),
+	)
+	capellaschema.AddAttr(attrs, "compatibility_type", clusterBuilder, compatibilityType, "CreateClusterRequest")
+	// Set after AddAttr because the field is not in the published OpenAPI spec yet.
+	compatibilityType.MarkdownDescription = "The client API the cluster is reachable through, either `couchbase` or `mongo`. Defaults to `couchbase`. " +
+		"A `mongo` cluster is MongoDB compatible: it must be on AWS, run Couchbase Server 8.0.4 or later, and run only the data, index and query services, all three of which are required. " +
+		"Only available to organizations that have MongoDB compatibility enabled. Changing this forces a new cluster to be created."
 	capellaschema.AddAttr(attrs, "app_service_id", clusterBuilder, stringAttribute([]string{computed}))
 	capellaschema.AddAttr(attrs, "audit", clusterBuilder, computedAuditAttribute())
 	capellaschema.AddAttr(attrs, "if_match", clusterBuilder, stringAttribute([]string{optional}))
