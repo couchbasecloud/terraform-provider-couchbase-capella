@@ -171,6 +171,15 @@ func (a *AppServiceAuditLogExportJob) Create(ctx context.Context, req resource.C
 			"Error waiting for App Service audit log export job",
 			"The export job "+createResp.ExportId+" was created, but the wait for its final status did not complete. Run `terraform apply --refresh-only` to update the state: "+err.Error(),
 		)
+		return
+	}
+
+	// An error taints the resource, so the next apply starts a new export.
+	if status := refreshedState.Status.ValueString(); strings.Contains(strings.ToLower(status), "fail") {
+		resp.Diagnostics.AddError(
+			"Error creating App Service audit log export job",
+			"The export job "+createResp.ExportId+" finished with status "+status+".",
+		)
 	}
 }
 
