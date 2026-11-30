@@ -2,7 +2,28 @@
 
 This example shows how to create and manage an outbound private endpoint in Capella: an endpoint in a cluster's network that connects to a private link service you own, such as a Cloud Native Gateway in front of a self-managed cluster. Use its `hostname` as the target of an XDCR replication.
 
-The endpoint service must allow Capella's AWS account. Get it from the `couchbase-capella_cloud_accounts` data source. The cluster must run Couchbase Server 8.5 or later.
+The cluster must run Couchbase Server 8.5 or later, on AWS, GCP or Azure. The service must be in the cluster's cloud and region, and must let Capella connect. Get Capella's account for your cloud from the `couchbase-capella_cloud_accounts` data source.
+
+| Cloud | `service_name` | Let Capella connect |
+|-------|----------------|---------------------|
+| AWS | Endpoint service name, `com.amazonaws.vpce.<region>.vpce-svc-<id>` | Add `aws_capella_account` to the service's allowed principals. |
+| GCP | Service attachment URI, `projects/<project>/regions/<region>/serviceAttachments/<name>` | Add `gcp_capella_project` to the attachment's consumer accept list, or accept connections automatically. |
+| Azure | Private Link service alias, `<name>.<guid>.<region>.azure.privatelinkservice` | Add `azure_capella_subscription_id` to the service's visibility. |
+
+The `couchbase-capella_outbound_private_endpoint_service_verification` data source runs these checks before you create the endpoint.
+
+Outbound private endpoints are turned on per organization, and GCP and Azure clusters each need their own switch on top. Until yours is on, create and rename fail with a 422. Reading and deleting still work.
+
+## Hostnames
+
+Set `hostname` to use your own name, or leave it out to have one assigned. Either way, use the endpoint's `hostname` in your XDCR replication. The target service's TLS certificate must carry it.
+
+| Cloud | Your own `hostname` | Left out |
+|-------|---------------------|----------|
+| AWS | Must equal the service's verified private DNS name, or sit under it when that name is a wildcard. Capella turns on private DNS once the connection is accepted. | AWS assigns the endpoint's regional DNS name. `private_dns_enabled` stays `false`. |
+| GCP and Azure | Any fully-qualified domain name. Capella creates a private DNS zone and record for it in the cluster's network. | Capella assigns a name under `outbound-pe.couchbasecloud.com`, served the same way. |
+
+On GCP and Azure the hostname only resolves inside the cluster's network, and `private_dns_enabled` reads `true` once Capella has written the zone and record. A hostname you set under `outbound-pe.couchbasecloud.com` is refused.
 
 To run, configure your Couchbase Capella provider as described in README in the root of this project.
 
@@ -11,12 +32,14 @@ To run, configure your Couchbase Capella provider as described in README in the 
 In this example, we are going to do the following.
 
 1. CREATE: Create an outbound private endpoint as stated in the `create_outbound_private_endpoint.tf` file.
-2. ACCEPT: Accept the connection on the endpoint service in your own AWS account, then refresh.
+2. ACCEPT: Accept the connection on your service in your own cloud account, then refresh.
 3. IMPORT: Import an outbound private endpoint that exists in Capella but not in the terraform state file.
 4. UPDATE: Rename the endpoint. Changing any other field replaces it.
 5. DELETE: Delete the endpoint.
 
-If you check the `terraform.template.tfvars` file - Make sure you copy the file to `terraform.tfvars` and update the values of the variables as per the correct organization access. Leave `hostname` out to have Capella assign one.
+If you check the `terraform.template.tfvars` file - Make sure you copy the file to `terraform.tfvars` and update the values of the variables as per the correct organization access. Use the `service_name` form for your cluster's cloud, and leave `hostname` out to have one assigned.
+
+The sample output below is from an AWS cluster. On GCP and Azure, `provider_config.aws` is null, and `provider_endpoint_id` is the forwarding rule URI or the private endpoint resource ID.
 
 ## CREATE
 ### View the plan for the resources that Terraform will create
@@ -154,9 +177,15 @@ couchbase-capella_outbound_private_endpoint.new_outbound_private_endpoint
 ```
 
 ## ACCEPT
-### Accept the connection in your AWS account
+### Accept the connection in your cloud account
 
-Accept the endpoint connection on your endpoint service, unless the service accepts connections on its own. The next plan or refresh reads `linked`, the endpoint's addresses and, with your own hostname, private DNS.
+Accept the connection on your service, unless the service accepts connections on its own.
+
+- AWS: accept the endpoint connection on the endpoint service.
+- GCP: nothing to do when `gcp_capella_project` is on the consumer accept list or the attachment accepts automatically. Otherwise accept the connection on the service attachment.
+- Azure: approve the private endpoint connection on the Private Link service, unless its auto-approval list includes `azure_capella_subscription_id`.
+
+The next plan or refresh reads `linked`, the endpoint's addresses and, on AWS with your own hostname, private DNS.
 
 Command: `terraform plan`
 
