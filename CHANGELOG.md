@@ -1,5 +1,41 @@
 # Changelog
 
+## [v1.14.0](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/tree/v1.14.0) (2026-11-30)
+
+[Full Changelog](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/compare/v1.13.0...v1.14.0)
+
+**Implemented enhancements:**
+
+- \[AV-143422\] Merge XDCR feature branch \(feature/xdcr-configuration-and-management\) in to main [\#915](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/915) ([katyalpiyush](https://github.com/katyalpiyush))
+- \[AV-153096\] Add acceptance and unit test coverage for App Service and App Endpoint audit logging [\#911](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/911) ([nimiyajoseph](https://github.com/nimiyajoseph))
+- \[AV-121466\] Implement app service audit log streaming resource [\#889](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/889) ([l0n3star](https://github.com/l0n3star))
+- \[AV-121469\] Implement app service audit log streaming state datasource [\#888](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/888) ([l0n3star](https://github.com/l0n3star))
+- \[AV-121453\] Implement app endpoint audit log event IDs datasource [\#877](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/877) ([l0n3star](https://github.com/l0n3star))
+- \[AV-121457\] Implement app service audit log export job resource [\#876](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/876) ([l0n3star](https://github.com/l0n3star))
+- \[AV-121460\] Implement app service audit log export job datasource [\#875](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/875) ([l0n3star](https://github.com/l0n3star))
+- \[AV-121463\] Implement app service audit log export jobs datasource [\#873](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/873) ([l0n3star](https://github.com/l0n3star))
+- \[AV-121447\] Implement app endpoint audit logging resource [\#872](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/872) ([l0n3star](https://github.com/l0n3star))
+- \[AV-121450\] Implement app endpoint audit logging config datasource [\#871](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/871) ([l0n3star](https://github.com/l0n3star))
+- \[AV-147000\] Implement app service audit log resource [\#866](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/866) ([l0n3star](https://github.com/l0n3star))
+- \[AV-149878\] Add acceptance test guarding OIDC provider\_id is populated [\#862](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/862) ([nimiyajoseph](https://github.com/nimiyajoseph))
+- \[AV-149846\] Add acceptance tests for app service admin user [\#861](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/861) ([nimiyajoseph](https://github.com/nimiyajoseph))
+- \[AV-149625\] Add import partitions to the app endpoint resource [\#858](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/858) ([JRascagneres](https://github.com/JRascagneres))
+- \[AV-145129\] Add sparse vector index acceptance tests [\#811](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/811) ([panigrahisubhrajit](https://github.com/panigrahisubhrajit))
+
+**Fixed bugs:**
+
+- \[AV-153599\] Retry 429 responses whose Retry-After header is missing or malformed [\#926](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/926) ([nimiyajoseph](https://github.com/nimiyajoseph))
+- \[AV-151617\] Keep the bucket state while the cluster is turned off [\#921](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/921) ([katyalpiyush](https://github.com/katyalpiyush))
+- \[AV-153097\] Register the app service audit log export jobs data source [\#914](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/914) ([l0n3star](https://github.com/l0n3star))
+- \[AV-153198\] Validate audit log streaming credentials at plan time [\#913](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/913) ([l0n3star](https://github.com/l0n3star))
+- \[AV-152446\] Restore App Service private endpoint test fixes lost in \#899 [\#906](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/906) ([nimiyajoseph](https://github.com/nimiyajoseph))
+- \[AV-151084\] Fix resuming a paused eventing function [\#880](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/880) ([nimiyajoseph](https://github.com/nimiyajoseph))
+- \[AV-149195\] Allow 0 replicas on the bucket resource [\#865](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/865) ([katyalpiyush](https://github.com/katyalpiyush))
+
+**Merged pull requests:**
+
+- \[IAV-147686\] Merge feature/idea-2014 into main [\#899](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/899) ([l0n3star](https://github.com/l0n3star))
+
 ## [v1.13.0](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/tree/v1.13.0) (2026-11-06)
 
 [Full Changelog](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/compare/v1.12.0...v1.13.0)

@@ -29,17 +29,17 @@ data "couchbase-capella_app_service_audit_log_export_job" "existing_app_service_
 
 - `app_service_id` (String) The GUID4 ID of the appService.
 - `cluster_id` (String) The GUID4 ID of the cluster.
-- `id` (String) The ID of the audit log export job.
 - `organization_id` (String) The GUID4 ID of the organization.
 - `project_id` (String) The GUID4 ID of the project.
 
 ### Read-Only
 
 - `audit` (Attributes) Couchbase audit data. (see [below for nested schema](#nestedatt--audit))
-- `download_expires` (String) The RFC3339 timestamp at which the download expires.
-- `download_id` (String) The ID used to download the exported audit logs.
-- `status` (String) The status of the export job.
-- `tenant_id` (String) The ID of the tenant (organization) that owns the export job.
+- `download_expires` (String)
+- `download_id` (String)
+- `id` (String) The ID of this resource.
+- `status` (String)
+- `tenant_id` (String)
 
 <a id="nestedatt--audit"></a>
 ### Nested Schema for `audit`
