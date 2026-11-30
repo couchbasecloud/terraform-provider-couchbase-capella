@@ -8,7 +8,6 @@
 
 - \[AV-143422\] Merge XDCR feature branch \(feature/xdcr-configuration-and-management\) in to main [\#915](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/915) ([katyalpiyush](https://github.com/katyalpiyush))
 - \[AV-150761\] Adding Project Read Only Role [\#912](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/912) ([Killerrekt](https://github.com/Killerrekt))
-- \[AV-153096\] Add acceptance and unit test coverage for App Service and App Endpoint audit logging [\#911](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/911) ([nimiyajoseph](https://github.com/nimiyajoseph))
 - \[AV-121466\] Implement app service audit log streaming resource [\#889](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/889) ([l0n3star](https://github.com/l0n3star))
 - \[AV-121469\] Implement app service audit log streaming state datasource [\#888](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/888) ([l0n3star](https://github.com/l0n3star))
 - \[AV-121453\] Implement app endpoint audit log event IDs datasource [\#877](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/877) ([l0n3star](https://github.com/l0n3star))
@@ -18,10 +17,7 @@
 - \[AV-121447\] Implement app endpoint audit logging resource [\#872](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/872) ([l0n3star](https://github.com/l0n3star))
 - \[AV-121450\] Implement app endpoint audit logging config datasource [\#871](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/871) ([l0n3star](https://github.com/l0n3star))
 - \[AV-147000\] Implement app service audit log resource [\#866](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/866) ([l0n3star](https://github.com/l0n3star))
-- \[AV-149878\] Add acceptance test guarding OIDC provider\_id is populated [\#862](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/862) ([nimiyajoseph](https://github.com/nimiyajoseph))
-- \[AV-149846\] Add acceptance tests for app service admin user [\#861](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/861) ([nimiyajoseph](https://github.com/nimiyajoseph))
 - \[AV-149625\] Add import partitions to the app endpoint resource [\#858](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/858) ([JRascagneres](https://github.com/JRascagneres))
-- \[AV-145129\] Add sparse vector index acceptance tests [\#811](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/811) ([panigrahisubhrajit](https://github.com/panigrahisubhrajit))
 
 **Fixed bugs:**
 
