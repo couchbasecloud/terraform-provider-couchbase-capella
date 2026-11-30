@@ -141,6 +141,28 @@ func TestAccApiKeyResourceOrganizationRoles(t *testing.T) {
 	}
 }
 
+// Requires the ProjectReadOnlyEnabled feature flag on the target environment; the API returns 403 otherwise.
+func TestAccApiKeyResourceProjectReadOnlyRole(t *testing.T) {
+	resourceName := randomStringWithPrefix("tf_acc_apikey_")
+	resourceReference := "couchbase-capella_apikey." + resourceName
+
+	resource.ParallelTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccApiKeyResourceConfigWithProjectRole(resourceName, "projectReadOnly"),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceReference, "name", resourceName),
+					resource.TestCheckResourceAttr(resourceReference, "resources.#", "1"),
+					resource.TestCheckResourceAttr(resourceReference, "resources.0.id", globalProjectId),
+					resource.TestCheckResourceAttr(resourceReference, "resources.0.roles.#", "1"),
+					resource.TestCheckTypeSetElemAttr(resourceReference, "resources.0.roles.*", "projectReadOnly"),
+				),
+			},
+		},
+	})
+}
+
 func TestAccApiKeyResourceMultipleOrganizationRoles(t *testing.T) {
 	resourceName := randomStringWithPrefix("tf_acc_apikey_")
 	resourceReference := "couchbase-capella_apikey." + resourceName

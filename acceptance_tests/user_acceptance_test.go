@@ -79,6 +79,35 @@ func TestAccUserResourceWithProjectRoles(t *testing.T) {
 	})
 }
 
+// Requires the ProjectReadOnlyEnabled feature flag on the target environment; the API returns 403 otherwise.
+func TestAccUserResourceProjectReadOnlyRole(t *testing.T) {
+	resourceName := randomStringWithPrefix("tf_acc_user_")
+	username := resourceName
+	resourceReference := "couchbase-capella_user." + resourceName
+
+	resource.ParallelTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccUserResourceConfigWithProjectRole(resourceName, username, "projectReadOnly"),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceReference, "resources.#", "1"),
+					resource.TestCheckResourceAttr(resourceReference, "resources.0.id", globalProjectId),
+					resource.TestCheckResourceAttr(resourceReference, "resources.0.type", "project"),
+					resource.TestCheckResourceAttr(resourceReference, "resources.0.roles.#", "1"),
+					resource.TestCheckTypeSetElemAttr(resourceReference, "resources.0.roles.*", "projectReadOnly"),
+				),
+			},
+			{
+				ResourceName:      resourceReference,
+				ImportStateIdFunc: generateUserImportIdForResource(resourceReference),
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+		},
+	})
+}
+
 func TestAccUserResourceOrganizationRoles(t *testing.T) {
 	for _, role := range resources.ValidOrganizationRoles() {
 		t.Run(role, func(t *testing.T) {
