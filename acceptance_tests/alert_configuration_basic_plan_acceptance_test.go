@@ -28,9 +28,9 @@ const basicPlanAlertConfigurationMessage = "Alert configuration is available for
 // reuses that cluster for both cases to avoid a second deploy:
 //
 //  1. a cluster configured on Developer Pro and then downgraded to Basic, which is what an
-//     existing customer hits: refresh still works, a change to the configuration is rejected,
-//     and destroy still succeeds so the resource can be removed from state (skipped while
-//     AV-153495 is open; the test removes the resource on Developer Pro meanwhile).
+//     existing customer hits: Capella resets recipients and mutes to the defaults and keeps
+//     the thresholds, a change to the configuration is rejected, and destroy still succeeds so
+//     the resource can be removed from state (AV-153495).
 //  2. configuring alerts on the now-Basic cluster, with each of configs, recipients and
 //     muted_alerts on its own, in case Capella gates them separately.
 func TestAccClusterAlertConfigurationBasicPlan(t *testing.T) {
@@ -66,8 +66,8 @@ func TestAccClusterAlertConfigurationBasicPlan(t *testing.T) {
 	changedAlertBody := strings.Replace(alertBody,
 		`["`+recipient1+`"]`, `["`+recipient1+`", "`+recipient2+`"]`, 1)
 
-	// If destroy fails, as it does while removing the alert configuration on a Basic cluster
-	// (step 4), Terraform never deletes the cluster. Delete it here so a failed run does not
+	// If destroy fails, as removing the alert configuration on a Basic cluster (step 5) did
+	// before AV-153495, Terraform never deletes the cluster. Delete it here so a failed run does not
 	// leave a cluster behind.
 	var clusterId string
 	captureClusterId := func(s *terraform.State) error {
@@ -95,15 +95,22 @@ func TestAccClusterAlertConfigurationBasicPlan(t *testing.T) {
 					resource.TestCheckResourceAttr(alertReference, "muted_alerts.%", "1"),
 				),
 			},
-			// Downgrade to Basic without touching the alert configuration. Refresh must still
-			// read it, and the step's post-apply plan check proves the downgrade causes no drift.
+			// Downgrade to Basic without touching the alert configuration. Capella resets the
+			// cluster's recipients and mutes to the defaults, so the plan after the downgrade
+			// wants to put them back. That drift is expected.
 			{
-				Config: testAccBasicPlanAlertConfig(clusterName, cidr, "basic", alertName, alertBody),
+				Config:             testAccBasicPlanAlertConfig(clusterName, cidr, "basic", alertName, alertBody),
+				ExpectNonEmptyPlan: true,
+				Check:              resource.TestCheckResourceAttr(clusterReference, "support.plan", "basic"),
+			},
+			// Refresh shows the reset: thresholds are kept, recipients and mutes are gone.
+			{
+				RefreshState:       true,
+				ExpectNonEmptyPlan: true,
 				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttr(clusterReference, "support.plan", "basic"),
 					resource.TestCheckResourceAttr(alertReference, "configs.cpu_usage_high.warning_threshold", "80"),
-					resource.TestCheckResourceAttr(alertReference, "recipients.#", "1"),
-					resource.TestCheckResourceAttr(alertReference, "muted_alerts.%", "1"),
+					resource.TestCheckResourceAttr(alertReference, "recipients.#", "0"),
+					resource.TestCheckResourceAttr(alertReference, "muted_alerts.%", "0"),
 				),
 			},
 			// Changing the configuration on a Basic cluster is rejected.
@@ -112,26 +119,7 @@ func TestAccClusterAlertConfigurationBasicPlan(t *testing.T) {
 				ExpectError: basicPlanError,
 			},
 			// Removing the resource must still succeed, or a downgraded customer could never get
-			// it out of state. Destroy clears recipients and mutes, which is itself a change.
-			{
-				SkipFunc: skipStepForBug(t, "AV-153495: destroying the alert configuration of a Basic cluster fails with a 422; unskip once destroy succeeds"),
-				Config:   testAccBasicPlanClusterConfig(clusterName, cidr, "basic"),
-				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttr(clusterReference, "support.plan", "basic"),
-					testAccCheckNoResourceInState(alertReference),
-				),
-			},
-			// While AV-153495 is open, remove the resource the way a customer would have to: on a
-			// plan that allows alert configuration, then downgrade again. Once the step above runs,
-			// these recreate and remove it on Developer Pro, which is harmless.
-			{
-				Config: testAccBasicPlanAlertConfig(clusterName, cidr, "developer pro", alertName, alertBody),
-				Check:  resource.TestCheckResourceAttr(clusterReference, "support.plan", "developer pro"),
-			},
-			{
-				Config: testAccBasicPlanClusterConfig(clusterName, cidr, "developer pro"),
-				Check:  testAccCheckNoResourceInState(alertReference),
-			},
+			// it out of state.
 			{
 				Config: testAccBasicPlanClusterConfig(clusterName, cidr, "basic"),
 				Check: resource.ComposeAggregateTestCheckFunc(
@@ -141,7 +129,7 @@ func TestAccClusterAlertConfigurationBasicPlan(t *testing.T) {
 			},
 			// Configuring alerts on a Basic cluster is rejected, for each attribute on its own. Each
 			// uses a value Capella does not already hold: the provider sends only differences, and
-			// once AV-153495 is fixed destroy leaves the earlier values in place, so reusing them
+			// the downgrade keeps the earlier thresholds, so reusing them
 			// would send nothing and never reach the plan check.
 			{
 				Config: testAccBasicPlanAlertConfig(clusterName, cidr, "basic", alertName, `
