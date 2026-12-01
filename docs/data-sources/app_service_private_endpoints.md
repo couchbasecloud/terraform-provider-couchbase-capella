@@ -36,7 +36,7 @@ data "couchbase-capella_app_service_private_endpoints" "app_service_private_endp
 
 ### Optional
 
-- `status` (Set of String) - The status of the private endpoint.
+- `status` (Set of String) - The statuses to filter the private endpoints by. When omitted, private endpoints in every status are returned.
  - **Valid Values**: `pending`, `pendingAcceptance`, `linked`, `rejected`, `failed`, `unrecognized`
 
 ### Read-Only
