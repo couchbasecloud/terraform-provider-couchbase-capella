@@ -18,12 +18,20 @@ func AppEndpointAuditLogEventIDsSchema() schema.Schema {
 	capellaschema.AddAttr(attrs, "app_service_id", appEndpointAuditLogEventIDsBuilder, requiredUUIDString())
 	capellaschema.AddAttr(attrs, "app_endpoint_name", appEndpointAuditLogEventIDsBuilder, requiredStringWithValidator())
 
+	// The OpenAPI spec leaves the events map untyped, so it has no descriptions for these fields.
+	id := computedInt64()
+	id.MarkdownDescription = "The ID of the audit event. Use this ID in `enabled_event_ids` of the `couchbase-capella_app_endpoint_audit_logging` resource."
+	enabled := computedBool()
+	enabled.MarkdownDescription = "Whether the audit event is enabled for the App Endpoint."
+	filterable := computedBool()
+	filterable.MarkdownDescription = "Whether the audit event can be enabled or disabled. An event that is not filterable is always logged."
+
 	dataAttrs := make(map[string]schema.Attribute)
-	capellaschema.AddAttr(dataAttrs, "id", appEndpointAuditLogEventIDsBuilder, computedInt64())
-	capellaschema.AddAttr(dataAttrs, "name", appEndpointAuditLogEventIDsBuilder, computedString())
-	capellaschema.AddAttr(dataAttrs, "description", appEndpointAuditLogEventIDsBuilder, computedString())
-	capellaschema.AddAttr(dataAttrs, "enabled", appEndpointAuditLogEventIDsBuilder, computedBool())
-	capellaschema.AddAttr(dataAttrs, "filterable", appEndpointAuditLogEventIDsBuilder, computedBool())
+	capellaschema.AddAttr(dataAttrs, "id", appEndpointAuditLogEventIDsBuilder, id)
+	capellaschema.AddAttr(dataAttrs, "name", appEndpointAuditLogEventIDsBuilder, withDescription(computedString(), "The name of the audit event."))
+	capellaschema.AddAttr(dataAttrs, "description", appEndpointAuditLogEventIDsBuilder, withDescription(computedString(), "The description of the audit event."))
+	capellaschema.AddAttr(dataAttrs, "enabled", appEndpointAuditLogEventIDsBuilder, enabled)
+	capellaschema.AddAttr(dataAttrs, "filterable", appEndpointAuditLogEventIDsBuilder, filterable)
 
 	capellaschema.AddAttr(attrs, "data", appEndpointAuditLogEventIDsBuilder, &schema.SetNestedAttribute{
 		Computed: true,
