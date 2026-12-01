@@ -62,7 +62,7 @@ func (a *AppEndpointAuditLogging) Configure(_ context.Context, req resource.Conf
 
 // Create sets the audit logging configuration of the App Endpoint.
 // There is no create endpoint, so create is a PUT. Create makes no GET call.
-// The PUT replaces the whole configuration, so an unconfigured attribute gets its API default.
+// The PUT replaces the whole configuration, so Create sets an unconfigured attribute to false or an empty set.
 func (a *AppEndpointAuditLogging) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	var plan providerschema.AppEndpointAuditLogging
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
@@ -70,26 +70,8 @@ func (a *AppEndpointAuditLogging) Create(ctx context.Context, req resource.Creat
 		return
 	}
 
-	// An unconfigured attribute is unknown in the plan, and it stays out of the request.
-	body := apigen.PutAppEndpointAuditLogConfigJSONRequestBody{
-		EnabledEventIds: toEnabledEventIds(ctx, plan.EnabledEventIds, &resp.Diagnostics),
-		DisabledUsers:   toDisabledUserRoles(ctx, plan.DisabledUsers, &resp.Diagnostics),
-		DisabledRoles:   toDisabledUserRoles(ctx, plan.DisabledRoles, &resp.Diagnostics),
-	}
-	if !plan.AuditEnabled.IsUnknown() {
-		body.AuditEnabled = plan.AuditEnabled.ValueBoolPointer()
-	}
-	if resp.Diagnostics.HasError() {
-		return
-	}
-
-	resp.Diagnostics.Append(a.put(ctx, plan, body)...)
-	if resp.Diagnostics.HasError() {
-		return
-	}
-
-	// ponytail: the state gets the API defaults (false and empty sets) for the attributes left out of the PUT.
-	// If the API defaults change, the next refresh corrects the state. Upgrade path: read the configuration after the PUT.
+	// An unconfigured attribute is unknown in the plan. Terraform does not accept an unknown value in the state.
+	// So each unknown attribute becomes false or an empty set, and the request and the state get the same values.
 	if plan.AuditEnabled.IsUnknown() {
 		plan.AuditEnabled = types.BoolValue(false)
 	}
@@ -101,6 +83,21 @@ func (a *AppEndpointAuditLogging) Create(ctx context.Context, req resource.Creat
 	}
 	if plan.DisabledRoles.IsUnknown() {
 		plan.DisabledRoles = types.SetValueMust(providerschema.AppEndpointAuditLogDisabledUserRoleType, nil)
+	}
+
+	body := apigen.PutAppEndpointAuditLogConfigJSONRequestBody{
+		AuditEnabled:    plan.AuditEnabled.ValueBoolPointer(),
+		EnabledEventIds: toEnabledEventIds(ctx, plan.EnabledEventIds, &resp.Diagnostics),
+		DisabledUsers:   toDisabledUserRoles(ctx, plan.DisabledUsers, &resp.Diagnostics),
+		DisabledRoles:   toDisabledUserRoles(ctx, plan.DisabledRoles, &resp.Diagnostics),
+	}
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	resp.Diagnostics.Append(a.put(ctx, plan, body)...)
+	if resp.Diagnostics.HasError() {
+		return
 	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
@@ -216,11 +213,20 @@ func (a *AppEndpointAuditLogging) Delete(ctx context.Context, req resource.Delet
 
 	auditEnabled := false
 	cfg := api.EndpointCfg{
-		Url:           a.auditLogURL(state.OrganizationId.ValueString(), state.ProjectId.ValueString(), state.ClusterId.ValueString(), state.AppServiceId.ValueString(), state.AppEndpointName.ValueString()),
+		Url:           a.auditLogURL(
+			state.OrganizationId.ValueString(),
+			state.ProjectId.ValueString(),
+			state.ClusterId.ValueString(),
+			state.AppServiceId.ValueString(),
+			state.AppEndpointName.ValueString(),
+		),
 		Method:        http.MethodPut,
 		SuccessStatus: http.StatusNoContent,
 	}
-	if _, err := a.ClientV1.ExecuteWithRetry(ctx, cfg, apigen.PutAppEndpointAuditLogConfigJSONRequestBody{AuditEnabled: &auditEnabled}, a.Token, nil); err != nil {
+	if _, err := a.ClientV1.ExecuteWithRetry(
+		ctx,
+		cfg,
+		apigen.PutAppEndpointAuditLogConfigJSONRequestBody{AuditEnabled: &auditEnabled}, a.Token, nil); err != nil {
 		resourceNotFound, errString := api.CheckResourceNotFoundError(err)
 		if resourceNotFound {
 			tflog.Info(ctx, "resource doesn't exist in remote server removing resource from state file")
