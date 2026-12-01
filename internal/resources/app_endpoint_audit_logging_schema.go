@@ -34,7 +34,7 @@ func AppEndpointAuditLoggingSchema() schema.Schema {
 	capellaschema.AddAttr(attrs, "disabled_roles", appEndpointAuditLoggingBuilder, disabledUserRoleSetAttribute())
 
 	return schema.Schema{
-		MarkdownDescription: "Manages the audit logging configuration of an App Endpoint. Destroying this resource removes it from the Terraform state only. The audit logging configuration in Capella stays in its last state. An attribute that is removed from the config keeps its value in Capella. To clear a set, give it an empty value.",
+		MarkdownDescription: "Manages the audit logging configuration of an App Endpoint. Creating this resource replaces the audit logging configuration of the App Endpoint, and an attribute that is not in the config gets its default value. Destroying this resource disables audit logging on the App Endpoint. After the create, an attribute that is removed from the config keeps its value in Capella. To clear a set, give it an empty value.",
 		Attributes:          attrs,
 	}
 }
