@@ -1,5 +1,68 @@
 # Changelog
 
+## [v1.14.0](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/tree/v1.14.0) (2026-11-30)
+
+[Full Changelog](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/compare/v1.13.0...v1.14.0)
+
+**Implemented enhancements:**
+
+- \[AV-143422\] Merge XDCR feature branch \(feature/xdcr-configuration-and-management\) in to main [\#915](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/915) ([katyalpiyush](https://github.com/katyalpiyush))
+- \[AV-150761\] Adding Project Read Only Role [\#912](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/912) ([Killerrekt](https://github.com/Killerrekt))
+- \[AV-121466\] Implement app service audit log streaming resource [\#889](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/889) ([l0n3star](https://github.com/l0n3star))
+- \[AV-121469\] Implement app service audit log streaming state datasource [\#888](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/888) ([l0n3star](https://github.com/l0n3star))
+- \[AV-121453\] Implement app endpoint audit log event IDs datasource [\#877](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/877) ([l0n3star](https://github.com/l0n3star))
+- \[AV-121457\] Implement app service audit log export job resource [\#876](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/876) ([l0n3star](https://github.com/l0n3star))
+- \[AV-121460\] Implement app service audit log export job datasource [\#875](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/875) ([l0n3star](https://github.com/l0n3star))
+- \[AV-121463\] Implement app service audit log export jobs datasource [\#873](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/873) ([l0n3star](https://github.com/l0n3star))
+- \[AV-121447\] Implement app endpoint audit logging resource [\#872](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/872) ([l0n3star](https://github.com/l0n3star))
+- \[AV-121450\] Implement app endpoint audit logging config datasource [\#871](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/871) ([l0n3star](https://github.com/l0n3star))
+- \[AV-147000\] Implement app service audit log resource [\#866](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/866) ([l0n3star](https://github.com/l0n3star))
+- \[AV-149625\] Add import partitions to the app endpoint resource [\#858](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/858) ([JRascagneres](https://github.com/JRascagneres))
+
+**Fixed bugs:**
+
+- \[AV-153599\] Retry 429 responses whose Retry-After header is missing or malformed [\#926](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/926) ([nimiyajoseph](https://github.com/nimiyajoseph))
+- \[AV-151617\] Keep the bucket state while the cluster is turned off [\#921](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/921) ([katyalpiyush](https://github.com/katyalpiyush))
+- \[AV-153097\] Register the app service audit log export jobs data source [\#914](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/914) ([l0n3star](https://github.com/l0n3star))
+- \[AV-153198\] Validate audit log streaming credentials at plan time [\#913](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/913) ([l0n3star](https://github.com/l0n3star))
+- \[AV-152446\] Restore App Service private endpoint test fixes lost in \#899 [\#906](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/906) ([nimiyajoseph](https://github.com/nimiyajoseph))
+- \[AV-151084\] Fix resuming a paused eventing function [\#880](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/880) ([nimiyajoseph](https://github.com/nimiyajoseph))
+- \[AV-149195\] Allow 0 replicas on the bucket resource [\#865](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/865) ([katyalpiyush](https://github.com/katyalpiyush))
+
+**Merged pull requests:**
+
+- \[AV-153848\] Describe the app service audit log export job data source attributes [\#931](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/931) ([nimiyajoseph](https://github.com/nimiyajoseph))
+- \[IAV-147686\] Merge feature/idea-2014 into main [\#899](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/899) ([l0n3star](https://github.com/l0n3star))
+- \[AV-141831\] Fix the error messages returned during database role creation [\#874](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/874) ([Killerrekt](https://github.com/Killerrekt))
+
+## [v1.13.0](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/tree/v1.13.0) (2026-11-06)
+
+[Full Changelog](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/compare/v1.12.0...v1.13.0)
+
+**Implemented enhancements:**
+
+- \[AV-141832\] Validate database role name length at plan time [\#870](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/870) ([Killerrekt](https://github.com/Killerrekt))
+- \[AV-121444\] Implement app service audit log datasource [\#867](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/867) ([l0n3star](https://github.com/l0n3star))
+- \[AV-148055\] Add acceptance tests for billing admin, billing viewer and org read-only roles [\#833](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/833) ([AnkitP2000](https://github.com/AnkitP2000))
+- \[AV-147905\] Add zone selection for multi-AZ AWS clusters [\#832](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/832) ([ajsqr](https://github.com/ajsqr))
+- \[AV-147794\] Implement app service admin user datasources [\#819](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/819) ([l0n3star](https://github.com/l0n3star))
+- \[AV-147790\] Implement resource for  app service admin user [\#818](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/818) ([l0n3star](https://github.com/l0n3star))
+- \[AV-142970\] Add billing admin, viewer and org read-only roles [\#816](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/816) ([Killerrekt](https://github.com/Killerrekt))
+
+**Fixed bugs:**
+
+- \[AV-151086\] Fix three failing acceptance tests [\#881](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/881) ([nimiyajoseph](https://github.com/nimiyajoseph))
+- \[AV-149572\] Reject password change for app service admin user [\#864](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/864) ([l0n3star](https://github.com/l0n3star))
+- \[AV-149567\] Store access\_all\_endpoints = false in state [\#863](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/863) ([l0n3star](https://github.com/l0n3star))
+- \[AV-140030\] Validate UUID format for database roles data source IDs [\#826](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/826) ([Killerrekt](https://github.com/Killerrekt))
+- \[AV-141821\] Fix database role example: granting queryManage at collection level [\#824](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/824) ([Killerrekt](https://github.com/Killerrekt))
+- \[AV-145497\] OIDC orphan on unmarshal failure [\#813](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/813) ([l0n3star](https://github.com/l0n3star))
+
+**Merged pull requests:**
+
+- \[AV-146772\] Parametrise the Couchbase Server version for acceptance tests [\#815](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/815) ([nimiyajoseph](https://github.com/nimiyajoseph))
+- \[AV-142489\] Add tf-change-review skill [\#776](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/776) ([nimiyajoseph](https://github.com/nimiyajoseph))
+
 ## [v1.12.0](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/tree/v1.12.0) (2026-09-30)
 
 [Full Changelog](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/compare/v1.11.1...v1.12.0)

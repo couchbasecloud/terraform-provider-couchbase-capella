@@ -290,9 +290,14 @@ func (p *capellaProvider) DataSources(_ context.Context) []func() datasource.Dat
 		datasources.NewSnapshotRestore,
 		datasources.NewSnapshotBackupSchedule,
 		datasources.NewAppEndpointLoggingConfig,
+		datasources.NewAppEndpointAuditLoggingConfig,
 		datasources.NewAppServiceLogStreaming,
-		datasources.NewAppServicePrivateEndpointService,
+		datasources.NewAppEndpointAuditLogEventIDs,
+		datasources.NewAppServiceAuditLogExportJob,
+		datasources.NewAppServiceAuditLogExportJobs,
+		datasources.NewAppServiceAuditLogStreamingState,
 		datasources.NewAppServiceAuditLoggingState,
+		datasources.NewAppServicePrivateEndpointService,
 		datasources.NewDatabaseRoles,
 		datasources.NewDatabasePrivileges,
 		datasources.NewEventingFunction,
@@ -302,6 +307,8 @@ func (p *capellaProvider) DataSources(_ context.Context) []func() datasource.Dat
 		datasources.NewAppServiceMaintenances,
 		datasources.NewAppServiceSelfServiceUpgradeAvailableVersions,
 		datasources.NewAppServiceSelfServiceUpgrades,
+		datasources.NewReplication,
+		datasources.NewReplications,
 	}
 }
 
@@ -341,6 +348,7 @@ func (p *capellaProvider) Resources(_ context.Context) []func() resource.Resourc
 		resources.NewFreeTierAppService,
 		resources.NewAppServiceCidr,
 		resources.NewAppServiceAdminUser,
+		resources.NewAppServiceAuditLog,
 		resources.NewSnapshotBackup,
 		resources.NewAccessControlFunction,
 		resources.NewImportFilter,
@@ -351,7 +359,10 @@ func (p *capellaProvider) Resources(_ context.Context) []func() resource.Resourc
 		resources.NewSnapshotBackupSchedule,
 		resources.NewAppServiceLogStreaming,
 		resources.NewAppServiceLogStreamingActivationStatus,
+		resources.NewAppServiceAuditLogStreaming,
+		resources.NewAppServiceAuditLogExportJob,
 		resources.NewAppEndpointLoggingConfig,
+		resources.NewAppEndpointAuditLogging,
 		resources.NewAppEndpointResync,
 		resources.NewClusterDeletionProtection,
 		resources.NewDatabaseRole,
@@ -360,5 +371,7 @@ func (p *capellaProvider) Resources(_ context.Context) []func() resource.Resourc
 		resources.NewAppServiceMaintenanceWindow,
 		resources.NewAppServiceMaintenanceSchedule,
 		resources.NewAppServiceSelfServiceUpgrade,
+		resources.NewReplication,
+		resources.NewReplicationActivationStatus,
 	}
 }
