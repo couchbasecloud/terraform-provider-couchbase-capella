@@ -1,6 +1,8 @@
 package schema
 
 import (
+	"time"
+
 	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/api"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
@@ -49,4 +51,13 @@ func NewCouchbaseAuditData(audit api.CouchbaseAuditData) CouchbaseAuditData {
 		ModifiedBy: types.StringValue(audit.ModifiedBy),
 		Version:    types.Int64Value(int64(audit.Version)),
 	}
+}
+
+// NewCouchbaseAuditDataRFC3339 is NewCouchbaseAuditData with RFC3339 timestamps, as the schema documents.
+// NewCouchbaseAuditData keeps time.Time.String() because released resources store that format in state.
+func NewCouchbaseAuditDataRFC3339(audit api.CouchbaseAuditData) CouchbaseAuditData {
+	data := NewCouchbaseAuditData(audit)
+	data.CreatedAt = types.StringValue(audit.CreatedAt.Format(time.RFC3339))
+	data.ModifiedAt = types.StringValue(audit.ModifiedAt.Format(time.RFC3339))
+	return data
 }
