@@ -160,7 +160,7 @@ func (a *AppEndpointAuditLogging) ImportState(ctx context.Context, req resource.
 
 // upsert sends the plan to the PUT endpoint and returns the refreshed state.
 // The PUT replaces the whole configuration, and an omitted field resets to its API default.
-// So the plan carries prior state for unconfigured attributes (UseStateForUnknown), which keeps their values.
+// An unconfigured Optional+Computed attribute is planned as its prior state value, which keeps its value in Capella.
 // Only unknown attributes, which occur on create, are left out of the request.
 func (a *AppEndpointAuditLogging) upsert(ctx context.Context, plan providerschema.AppEndpointAuditLogging) (*providerschema.AppEndpointAuditLogging, diag.Diagnostics) {
 	var diags diag.Diagnostics
