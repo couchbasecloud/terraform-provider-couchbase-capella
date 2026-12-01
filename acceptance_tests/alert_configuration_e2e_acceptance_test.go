@@ -79,8 +79,8 @@ func skipStepForBug(t *testing.T, reason string) func() (bool, error) {
 }
 
 // alertCamelCaseCatalog is the part of the catalog whose identifiers are not snake_case. Capella
-// stores a mute of these under the lowercased name, which the provider does not yet match back
-// to the configured key; see the "Mute Keys Keep Their Spelling" subtest.
+// used to store a mute of these under the lowercased name (AV-153485); see the "Mute Keys Keep
+// Their Spelling" subtest.
 var alertCamelCaseCatalog = []string{
 	"NumDivergingReplicaIndexes",
 	"CBHardOutOfMemoryErrors",
@@ -219,12 +219,10 @@ func runAlertConfigurationE2ESubtests(t *testing.T, clusterLevel, projectLevel, 
 		})
 	})
 
-	// Capella stores a mute of a CamelCase alert under its lowercased name, and a severity name
-	// under the alert identifier. The provider keeps the server's key in state, so the apply
-	// fails with "Provider produced inconsistent result" and taints the resource. This asserts
-	// the correct behaviour and fails until the provider matches keys the way Capella does.
+	// Capella used to store a mute of a CamelCase alert under its lowercased name, so the apply
+	// failed with "Provider produced inconsistent result" and tainted the resource (AV-153485).
+	// Mutes of every CamelCase alert must read back under the configured spelling.
 	t.Run("Mute Keys Keep Their Spelling", func(t *testing.T) {
-		t.Skip("AV-153485: Capella stores mutes of CamelCase alerts under a lowercased key and the provider keeps that key in state, so the apply fails with an inconsistent result; unskip once mute keys keep their configured spelling")
 		restoreAlertConfigurationAfterTest(t, clusterLevel)
 		resourceName := randomStringWithPrefix("tf_acc_alert_mute_keys_")
 		resourceReference := "couchbase-capella_cluster_alert_configuration." + resourceName
