@@ -61,7 +61,7 @@ func (a *AppEndpointAuditLogging) Configure(_ context.Context, req resource.Conf
 }
 
 // Create sets the audit logging configuration of the App Endpoint.
-// There is no create endpoint, so create is a PUT.
+// There is no create endpoint, so create is a PUT. Create makes no GET call.
 // The PUT replaces the whole configuration, so an unconfigured attribute gets its API default.
 func (a *AppEndpointAuditLogging) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	var plan providerschema.AppEndpointAuditLogging
@@ -76,13 +76,27 @@ func (a *AppEndpointAuditLogging) Create(ctx context.Context, req resource.Creat
 		return
 	}
 
-	refreshedState, diags := a.put(ctx, plan, body)
-	resp.Diagnostics.Append(diags...)
+	resp.Diagnostics.Append(a.put(ctx, plan, body)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
-	resp.Diagnostics.Append(resp.State.Set(ctx, refreshedState)...)
+	// ponytail: the state gets the API defaults (false and empty sets) for the attributes left out of the PUT.
+	// If the API defaults change, the next refresh corrects the state. Upgrade path: read the configuration after the PUT.
+	if plan.AuditEnabled.IsUnknown() {
+		plan.AuditEnabled = types.BoolValue(false)
+	}
+	if plan.EnabledEventIds.IsUnknown() {
+		plan.EnabledEventIds = types.SetValueMust(types.Int64Type, nil)
+	}
+	if plan.DisabledUsers.IsUnknown() {
+		plan.DisabledUsers = types.SetValueMust(providerschema.AppEndpointAuditLogDisabledUserRoleType, nil)
+	}
+	if plan.DisabledRoles.IsUnknown() {
+		plan.DisabledRoles = types.SetValueMust(providerschema.AppEndpointAuditLogDisabledUserRoleType, nil)
+	}
+
+	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 }
 
 // Read reads the audit logging configuration of the App Endpoint.
@@ -161,7 +175,21 @@ func (a *AppEndpointAuditLogging) Update(ctx context.Context, req resource.Updat
 		return
 	}
 
-	refreshedState, diags := a.put(ctx, plan, body)
+	resp.Diagnostics.Append(a.put(ctx, plan, body)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	refreshedState, diags, err := a.refresh(ctx, plan.OrganizationId.ValueString(), plan.ProjectId.ValueString(), plan.ClusterId.ValueString(), plan.AppServiceId.ValueString(), plan.AppEndpointName.ValueString())
+	if err != nil {
+		// The PUT succeeded, so save the plan as state. The next refresh reconciles it.
+		resp.Diagnostics.AddWarning(
+			"Error Reading App Endpoint Audit Logging",
+			"Audit logging configuration of App Endpoint "+plan.AppEndpointName.ValueString()+" was set, but could not be read: "+api.ParseError(err),
+		)
+		resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
+		return
+	}
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
 		return
@@ -236,55 +264,23 @@ func mergeAuditLogConfig(ctx context.Context, body *apigen.PutAppEndpointAuditLo
 	return diags
 }
 
-// put sends the request body to the PUT endpoint and returns the refreshed state.
-func (a *AppEndpointAuditLogging) put(ctx context.Context, plan providerschema.AppEndpointAuditLogging, body apigen.PutAppEndpointAuditLogConfigJSONRequestBody) (*providerschema.AppEndpointAuditLogging, diag.Diagnostics) {
+// put sends the request body to the PUT endpoint.
+func (a *AppEndpointAuditLogging) put(ctx context.Context, plan providerschema.AppEndpointAuditLogging, body apigen.PutAppEndpointAuditLogConfigJSONRequestBody) diag.Diagnostics {
 	var diags diag.Diagnostics
 
-	var (
-		organizationId  = plan.OrganizationId.ValueString()
-		projectId       = plan.ProjectId.ValueString()
-		clusterId       = plan.ClusterId.ValueString()
-		appServiceId    = plan.AppServiceId.ValueString()
-		appEndpointName = plan.AppEndpointName.ValueString()
-	)
-
 	cfg := api.EndpointCfg{
-		Url:           a.auditLogURL(organizationId, projectId, clusterId, appServiceId, appEndpointName),
+		Url:           a.auditLogURL(plan.OrganizationId.ValueString(), plan.ProjectId.ValueString(), plan.ClusterId.ValueString(), plan.AppServiceId.ValueString(), plan.AppEndpointName.ValueString()),
 		Method:        http.MethodPut,
 		SuccessStatus: http.StatusNoContent,
 	}
 	if _, err := a.ClientV1.ExecuteWithRetry(ctx, cfg, body, a.Token, nil); err != nil {
 		diags.AddError(
 			"Error Setting App Endpoint Audit Logging",
-			"Could not set audit logging configuration of App Endpoint "+appEndpointName+": "+api.ParseError(err),
+			"Could not set audit logging configuration of App Endpoint "+plan.AppEndpointName.ValueString()+": "+api.ParseError(err),
 		)
-		return nil, diags
 	}
 
-	refreshedState, refreshDiags, err := a.refresh(ctx, organizationId, projectId, clusterId, appServiceId, appEndpointName)
-	if err != nil {
-		// The PUT succeeded, so save the plan as state. The next refresh reconciles it.
-		diags.AddWarning(
-			"Error Reading App Endpoint Audit Logging",
-			"Audit logging configuration of App Endpoint "+appEndpointName+" was set, but could not be read: "+api.ParseError(err),
-		)
-		if plan.AuditEnabled.IsUnknown() {
-			plan.AuditEnabled = types.BoolNull()
-		}
-		if plan.EnabledEventIds.IsUnknown() {
-			plan.EnabledEventIds = types.SetNull(types.Int64Type)
-		}
-		if plan.DisabledUsers.IsUnknown() {
-			plan.DisabledUsers = types.SetNull(providerschema.AppEndpointAuditLogDisabledUserRoleType)
-		}
-		if plan.DisabledRoles.IsUnknown() {
-			plan.DisabledRoles = types.SetNull(providerschema.AppEndpointAuditLogDisabledUserRoleType)
-		}
-		return &plan, diags
-	}
-	diags.Append(refreshDiags...)
-
-	return refreshedState, diags
+	return diags
 }
 
 // refresh gets the audit logging configuration and converts it to Terraform state.
