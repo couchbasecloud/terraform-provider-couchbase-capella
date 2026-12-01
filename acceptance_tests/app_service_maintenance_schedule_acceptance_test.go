@@ -114,7 +114,13 @@ func TestAccAppServiceMaintenanceSchedule_AV_153988(t *testing.T) {
 			{
 				// Same instant as Capella's queue time: create adopts it without a reschedule.
 				Config: globalProviderBlock + testAccAppServiceMaintenanceScheduleConfig(resourceName, maintenance.Id, currentQueueAt),
-				Check:  resource.TestCheckResourceAttr(resourceReference, "queue_at", currentQueueAt),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceReference, "queue_at", currentQueueAt),
+					resource.TestCheckResourceAttr(resourceReference, "initiated_by", maintenance.InitiatedBy),
+					resource.TestCheckResourceAttrSet(resourceReference, "kind"),
+					resource.TestCheckResourceAttrSet(resourceReference, "reschedule_by"),
+					resource.TestCheckResourceAttrSet(resourceReference, "current_state"),
+				),
 			},
 			{
 				Config: globalProviderBlock + testAccAppServiceMaintenanceScheduleConfig(resourceName, maintenance.Id, laterQueueAt),
