@@ -88,6 +88,47 @@ func TestAccAppServiceMaintenanceSchedule(t *testing.T) {
 	})
 }
 
+// TestAccAppServiceMaintenanceSchedule_AV_153988 writes queue_at with a +05:30 offset. Capella answers
+// in UTC, so each apply must keep the configured string rather than fail with an inconsistent result.
+// It uses the same shared maintenance as TestAccAppServiceMaintenanceSchedule, so it is not parallel.
+func TestAccAppServiceMaintenanceSchedule_AV_153988(t *testing.T) {
+	maintenance, err := findReschedulableAppServiceMaintenance(context.Background())
+	if err != nil {
+		t.Skipf("skipping: could not list maintenances of app service %s: %v", globalAppServiceId, err)
+	}
+	if maintenance == nil {
+		t.Skip("no pending maintenance queued at least 30 minutes ahead, with room before reschedule_by, on app service " + globalAppServiceId)
+	}
+
+	resourceName := randomStringWithPrefix("tf_acc_app_service_maintenance_schedule_")
+	resourceReference := "couchbase-capella_app_service_maintenance_schedule." + resourceName
+	offset := time.FixedZone("+05:30", 5*60*60+30*60)
+	currentQueueAt := maintenance.QueueAt.In(offset).Format(time.RFC3339)
+	// Halfway to reschedule_by keeps the new time inside the scheduling window.
+	laterQueueAt := maintenance.QueueAt.Add(maintenance.RescheduleBy.Sub(*maintenance.QueueAt) / 2).Truncate(time.Second).In(offset).Format(time.RFC3339)
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		CheckDestroy:             testAccCheckAppServiceMaintenanceStillExists(maintenance.Id),
+		Steps: []resource.TestStep{
+			{
+				// Same instant as Capella's queue time: create adopts it without a reschedule.
+				Config: globalProviderBlock + testAccAppServiceMaintenanceScheduleConfig(resourceName, maintenance.Id, currentQueueAt),
+				Check:  resource.TestCheckResourceAttr(resourceReference, "queue_at", currentQueueAt),
+			},
+			{
+				Config: globalProviderBlock + testAccAppServiceMaintenanceScheduleConfig(resourceName, maintenance.Id, laterQueueAt),
+				Check:  resource.TestCheckResourceAttr(resourceReference, "queue_at", laterQueueAt),
+			},
+			{
+				// The maintenance is shared, so put it back where the test found it.
+				Config: globalProviderBlock + testAccAppServiceMaintenanceScheduleConfig(resourceName, maintenance.Id, currentQueueAt),
+				Check:  resource.TestCheckResourceAttr(resourceReference, "queue_at", currentQueueAt),
+			},
+		},
+	})
+}
+
 func testAccAppServiceMaintenancesDataSourceConfig(dataSourceName string) string {
 	return fmt.Sprintf(`
 data "couchbase-capella_app_service_maintenances" "%[1]s" {

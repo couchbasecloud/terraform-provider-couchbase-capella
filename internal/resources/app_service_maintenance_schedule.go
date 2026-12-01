@@ -69,7 +69,7 @@ func (a *AppServiceMaintenanceSchedule) Create(ctx context.Context, req resource
 	}
 	maintenanceId, appServiceId := IDs[providerschema.MaintenanceId], IDs[providerschema.AppServiceId]
 
-	current, err := a.readMaintenance(ctx, IDs)
+	current, err := a.readMaintenance(ctx, IDs, plan.QueueAt)
 	if err != nil {
 		if notFound, _ := api.CheckResourceNotFoundError(err); notFound {
 			resp.Diagnostics.AddError(
@@ -89,7 +89,7 @@ func (a *AppServiceMaintenanceSchedule) Create(ctx context.Context, req resource
 
 	currentQueueAt, _ := current.QueueAt.ValueRFC3339Time()
 	if current.QueueAt.IsNull() || !currentQueueAt.Equal(queueAt) {
-		if current, err = a.rescheduleAndRead(ctx, IDs, queueAt); err != nil {
+		if current, err = a.rescheduleAndRead(ctx, IDs, plan.QueueAt, queueAt); err != nil {
 			resp.Diagnostics.AddError(
 				"Error rescheduling App Service maintenance",
 				"Could not reschedule maintenance "+maintenanceId+" of app service "+appServiceId+": "+api.ParseError(err),
@@ -119,7 +119,7 @@ func (a *AppServiceMaintenanceSchedule) Read(ctx context.Context, req resource.R
 		return
 	}
 
-	refreshedState, err := a.readMaintenance(ctx, IDs)
+	refreshedState, err := a.readMaintenance(ctx, IDs, state.QueueAt)
 	if err != nil {
 		resourceNotFound, errString := api.CheckResourceNotFoundError(err)
 		if resourceNotFound {
@@ -158,7 +158,7 @@ func (a *AppServiceMaintenanceSchedule) Update(ctx context.Context, req resource
 	}
 	maintenanceId, appServiceId := IDs[providerschema.MaintenanceId], IDs[providerschema.AppServiceId]
 
-	refreshedState, err := a.rescheduleAndRead(ctx, IDs, queueAt)
+	refreshedState, err := a.rescheduleAndRead(ctx, IDs, plan.QueueAt, queueAt)
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"Error rescheduling App Service maintenance",
@@ -205,8 +205,9 @@ func (a *AppServiceMaintenanceSchedule) maintenanceURL(IDs map[providerschema.At
 		IDs[providerschema.AppServiceId], url.PathEscape(IDs[providerschema.MaintenanceId]))
 }
 
-// readMaintenance gets the maintenance record and maps it to the resource state.
-func (a *AppServiceMaintenanceSchedule) readMaintenance(ctx context.Context, IDs map[providerschema.Attr]string) (*providerschema.AppServiceMaintenanceSchedule, error) {
+// readMaintenance gets the maintenance record and maps it to the resource state. queue_at keeps
+// priorQueueAt when it is the same instant as Capella's, which always answers in UTC.
+func (a *AppServiceMaintenanceSchedule) readMaintenance(ctx context.Context, IDs map[providerschema.Attr]string, priorQueueAt timetypes.RFC3339) (*providerschema.AppServiceMaintenanceSchedule, error) {
 	cfg := api.EndpointCfg{Url: a.maintenanceURL(IDs), Method: http.MethodGet, SuccessStatus: http.StatusOK}
 	response, err := a.ClientV1.ExecuteWithRetry(ctx, cfg, nil, a.Token, nil)
 	if err != nil {
@@ -229,7 +230,7 @@ func (a *AppServiceMaintenanceSchedule) readMaintenance(ctx context.Context, IDs
 		ClusterId:      types.StringValue(IDs[providerschema.ClusterId]),
 		AppServiceId:   types.StringValue(IDs[providerschema.AppServiceId]),
 		MaintenanceId:  types.StringValue(IDs[providerschema.MaintenanceId]),
-		QueueAt:        data.QueueAt,
+		QueueAt:        normalizeQueueAt(priorQueueAt, maintenance.QueueAt),
 		Kind:           data.Kind,
 		InitiatedBy:    data.InitiatedBy,
 		VersionId:      data.VersionId,
@@ -242,10 +243,10 @@ func (a *AppServiceMaintenanceSchedule) readMaintenance(ctx context.Context, IDs
 
 // rescheduleAndRead moves the maintenance to queueAt, then reads it back so the state reflects what
 // Capella accepted; the reschedule returns no body.
-func (a *AppServiceMaintenanceSchedule) rescheduleAndRead(ctx context.Context, IDs map[providerschema.Attr]string, queueAt time.Time) (*providerschema.AppServiceMaintenanceSchedule, error) {
+func (a *AppServiceMaintenanceSchedule) rescheduleAndRead(ctx context.Context, IDs map[providerschema.Attr]string, planQueueAt timetypes.RFC3339, queueAt time.Time) (*providerschema.AppServiceMaintenanceSchedule, error) {
 	cfg := api.EndpointCfg{Url: a.maintenanceURL(IDs), Method: http.MethodPut, SuccessStatus: http.StatusNoContent}
 	if _, err := a.ClientV1.ExecuteWithRetry(ctx, cfg, appservice_maintenance.RescheduleMaintenanceRequest{QueueAt: queueAt}, a.Token, nil); err != nil {
 		return nil, fmt.Errorf("%w: %w", errors.ErrExecutingRequest, err)
 	}
-	return a.readMaintenance(ctx, IDs)
+	return a.readMaintenance(ctx, IDs, planQueueAt)
 }

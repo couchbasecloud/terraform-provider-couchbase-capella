@@ -282,3 +282,70 @@ func TestAppServiceMaintenanceScheduleUpdate(t *testing.T) {
 	require.Len(t, fake.putBodies, 1)
 	assert.JSONEq(t, `{"queueAt":"2026-09-06T04:00:00Z"}`, fake.putBodies[0])
 }
+
+// testQueueAtOffset is testMaintenanceBody's queueAt, written with a +05:30 offset.
+const testQueueAtOffset = "2026-09-05T08:00:00+05:30"
+
+func TestAppServiceMaintenanceScheduleCreateKeepsQueueAtOffset(t *testing.T) {
+	ctx := context.Background()
+	r, fake := newTestMaintenanceSchedule(t, http.StatusOK, testMaintenanceBody)
+
+	resp := runMaintenanceScheduleCreate(t, r, testQueueAtOffset)
+
+	require.False(t, resp.Diagnostics.HasError(), resp.Diagnostics)
+	assert.Equal(t, []string{http.MethodGet}, fake.calls(), "the same instant must not be rescheduled")
+	var got providerschema.AppServiceMaintenanceSchedule
+	require.False(t, resp.State.Get(ctx, &got).HasError())
+	assert.Equal(t, testQueueAtOffset, got.QueueAt.ValueString())
+}
+
+func TestAppServiceMaintenanceScheduleUpdateKeepsQueueAtOffset(t *testing.T) {
+	ctx := context.Background()
+	r, fake := newTestMaintenanceSchedule(t, http.StatusOK, testMaintenanceBody)
+	s := AppServiceMaintenanceScheduleSchema()
+	plan := tfsdk.Plan{Schema: s}
+	require.False(t, plan.Set(ctx, testMaintenanceScheduleModel(testQueueAtOffset)).HasError())
+	priorState := testMaintenanceScheduleState("couchbase")
+	priorState.QueueAt = timetypes.NewRFC3339ValueMust("2026-09-06T04:00:00Z")
+	state := tfsdk.State{Schema: s}
+	require.False(t, state.Set(ctx, priorState).HasError())
+	resp := &resource.UpdateResponse{State: state}
+
+	r.Update(ctx, resource.UpdateRequest{Plan: plan, State: state}, resp)
+
+	require.False(t, resp.Diagnostics.HasError(), resp.Diagnostics)
+	assert.Equal(t, []string{http.MethodPut, http.MethodGet}, fake.calls())
+	var got providerschema.AppServiceMaintenanceSchedule
+	require.False(t, resp.State.Get(ctx, &got).HasError())
+	assert.Equal(t, testQueueAtOffset, got.QueueAt.ValueString())
+}
+
+func TestAppServiceMaintenanceScheduleReadQueueAtOffset(t *testing.T) {
+	tests := []struct {
+		name     string
+		prior    string
+		expected string
+	}{
+		{name: "same instant keeps the stored offset", prior: testQueueAtOffset, expected: testQueueAtOffset},
+		{name: "a moved maintenance takes Capella's time", prior: "2026-09-06T09:30:00+05:30", expected: "2026-09-05T02:30:00Z"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			r, _ := newTestMaintenanceSchedule(t, http.StatusOK, testMaintenanceBody)
+			priorState := testMaintenanceScheduleState("couchbase")
+			priorState.QueueAt = timetypes.NewRFC3339ValueMust(tt.prior)
+			state := tfsdk.State{Schema: AppServiceMaintenanceScheduleSchema()}
+			require.False(t, state.Set(ctx, priorState).HasError())
+			resp := &resource.ReadResponse{State: state}
+
+			r.Read(ctx, resource.ReadRequest{State: state}, resp)
+
+			require.False(t, resp.Diagnostics.HasError(), resp.Diagnostics)
+			var got providerschema.AppServiceMaintenanceSchedule
+			require.False(t, resp.State.Get(ctx, &got).HasError())
+			assert.Equal(t, tt.expected, got.QueueAt.ValueString())
+		})
+	}
+}
