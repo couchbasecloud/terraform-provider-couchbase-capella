@@ -50,6 +50,16 @@ func TestAccAppServiceAuditLogging(t *testing.T) {
 				ImportStateVerify:                    true,
 				ImportStateVerifyIdentifierAttribute: "app_service_id",
 			},
+			{
+				// Audit logging is disabled outside Terraform. The refresh removes the resource from state and
+				// the apply enables audit logging again.
+				PreConfig: func() { disableAppServiceAuditLogging(t) },
+				Config:    testAccAppServiceAuditLoggingConfig(resourceName, true),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					testAccCheckAppServiceAuditLoggingEnabled(t, true),
+					resource.TestCheckResourceAttr(dataSourceReference, "audit_enabled", "true"),
+				),
+			},
 		},
 	})
 }
@@ -185,6 +195,16 @@ func testAccCheckAppServiceAuditLoggingEnabled(t *testing.T, want bool) resource
 
 func testAccCheckAppServiceAuditLoggingDisabled(t *testing.T) resource.TestCheckFunc {
 	return testAccCheckAppServiceAuditLoggingEnabled(t, false)
+}
+
+func disableAppServiceAuditLogging(t *testing.T) {
+	data := newTestClient(t)
+	url := fmt.Sprintf("%s/v4/organizations/%s/projects/%s/clusters/%s/appservices/%s/auditLog",
+		globalHost, globalOrgId, globalProjectId, globalClusterId, globalAppServiceId)
+	cfg := api.EndpointCfg{Url: url, Method: http.MethodPut, SuccessStatus: http.StatusNoContent}
+	if _, err := data.ClientV1.ExecuteWithRetry(context.Background(), cfg, map[string]bool{"auditEnabled": false}, data.Token, nil); err != nil {
+		t.Fatalf("disabling App Service audit logging: %s", err)
+	}
 }
 
 func getAppServiceAuditLoggingEnabled(t *testing.T) (bool, error) {
