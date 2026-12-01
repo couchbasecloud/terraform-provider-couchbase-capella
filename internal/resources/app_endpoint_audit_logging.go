@@ -70,8 +70,15 @@ func (a *AppEndpointAuditLogging) Create(ctx context.Context, req resource.Creat
 		return
 	}
 
-	var body apigen.PutAppEndpointAuditLogConfigJSONRequestBody
-	resp.Diagnostics.Append(mergeAuditLogConfig(ctx, &body, plan)...)
+	// An unconfigured attribute is unknown in the plan, and it stays out of the request.
+	body := apigen.PutAppEndpointAuditLogConfigJSONRequestBody{
+		EnabledEventIds: toEnabledEventIds(ctx, plan.EnabledEventIds, &resp.Diagnostics),
+		DisabledUsers:   toDisabledUserRoles(ctx, plan.DisabledUsers, &resp.Diagnostics),
+		DisabledRoles:   toDisabledUserRoles(ctx, plan.DisabledRoles, &resp.Diagnostics),
+	}
+	if !plan.AuditEnabled.IsUnknown() {
+		body.AuditEnabled = plan.AuditEnabled.ValueBoolPointer()
+	}
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -241,17 +248,8 @@ func mergeAuditLogConfig(ctx context.Context, body *apigen.PutAppEndpointAuditLo
 		body.AuditEnabled = model.AuditEnabled.ValueBoolPointer()
 	}
 
-	if !model.EnabledEventIds.IsUnknown() && !model.EnabledEventIds.IsNull() {
-		var ids []int64
-		diags.Append(model.EnabledEventIds.ElementsAs(ctx, &ids, false)...)
-		eventIds := make([]struct {
-			Id *int `json:"id,omitempty"`
-		}, len(ids))
-		for i, id := range ids {
-			v := int(id)
-			eventIds[i].Id = &v
-		}
-		body.EnabledEventIds = &eventIds
+	if eventIds := toEnabledEventIds(ctx, model.EnabledEventIds, &diags); eventIds != nil {
+		body.EnabledEventIds = eventIds
 	}
 
 	if userRoles := toDisabledUserRoles(ctx, model.DisabledUsers, &diags); userRoles != nil {
@@ -344,6 +342,26 @@ func (a *AppEndpointAuditLogging) auditLogURL(organizationId, projectId, cluster
 		appServiceId,
 		appEndpointName,
 	)
+}
+
+// toEnabledEventIds returns nil for an unknown or null set, because the set is not configured.
+func toEnabledEventIds(ctx context.Context, set types.Set, diags *diag.Diagnostics) *[]struct {
+	Id *int `json:"id,omitempty"`
+} {
+	if set.IsUnknown() || set.IsNull() {
+		return nil
+	}
+
+	var ids []int64
+	diags.Append(set.ElementsAs(ctx, &ids, false)...)
+	eventIds := make([]struct {
+		Id *int `json:"id,omitempty"`
+	}, len(ids))
+	for i, id := range ids {
+		v := int(id)
+		eventIds[i].Id = &v
+	}
+	return &eventIds
 }
 
 // toDisabledUserRoles returns nil for an unknown or null set, because the set is not configured.
