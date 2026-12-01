@@ -1,8 +1,10 @@
 package resources
 
 import (
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 
+	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/api/appservice"
 	capellaschema "github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/schema"
 )
 
@@ -17,7 +19,10 @@ func AppServicePublicAccessSchema() schema.Schema {
 	capellaschema.AddAttr(attrs, "cluster_id", appServicePublicAccessBuilder, requiredUUIDStringAttribute())
 	capellaschema.AddAttr(attrs, "app_service_id", appServicePublicAccessBuilder, requiredUUIDStringAttribute())
 
-	publicAccess := stringAttribute([]string{required})
+	publicAccess := stringAttribute(
+		[]string{required},
+		stringvalidator.OneOf(string(appservice.PublicAccessRestricted), string(appservice.PublicAccessUnrestricted)),
+	)
 	publicAccess.MarkdownDescription = "- The public access mode to apply: `restricted` or `unrestricted`."
 	capellaschema.AddAttr(attrs, "public_access", appServicePublicAccessBuilder, publicAccess)
 
