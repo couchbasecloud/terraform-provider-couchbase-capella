@@ -54,6 +54,32 @@ func TestAccAppServiceAuditLogging(t *testing.T) {
 	})
 }
 
+// TestAccDatasourceAppServiceAuditLoggingStateDisabled reads the state data source while audit logging is off.
+func TestAccDatasourceAppServiceAuditLoggingStateDisabled(t *testing.T) {
+	dataSourceReference := "data.couchbase-capella_app_service_audit_logging_state.disabled"
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		Steps: []resource.TestStep{
+			{
+				Config: fmt.Sprintf(`
+%[1]s
+data "couchbase-capella_app_service_audit_logging_state" "disabled" {
+  organization_id = "%[2]s"
+  project_id      = "%[3]s"
+  cluster_id      = "%[4]s"
+  app_service_id  = "%[5]s"
+}
+`, globalProviderBlock, globalOrgId, globalProjectId, globalClusterId, globalAppServiceId),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(dataSourceReference, "app_service_id", globalAppServiceId),
+					resource.TestCheckResourceAttr(dataSourceReference, "audit_enabled", "false"),
+				),
+			},
+		},
+	})
+}
+
 // TestAccAppServiceAuditLoggingImportDisabled checks that importing fails while audit logging is off, because the
 // resource only exists while audit logging is enabled.
 func TestAccAppServiceAuditLoggingImportDisabled(t *testing.T) {
