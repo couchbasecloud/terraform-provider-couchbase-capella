@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"testing"
 	"time"
 
@@ -163,6 +164,12 @@ func TestAccAppServiceSelfServiceUpgradeResource(t *testing.T) {
 // a new upgrade rather than fail in place. It runs sequentially for the same reason as
 // TestAccAppServiceSelfServiceUpgradeResource.
 func TestAccAppServiceSelfServiceUpgrade_AV_153989(t *testing.T) {
+	// The version lookup talks to the API before resource.Test runs, so it has to apply the
+	// acceptance-test gate itself.
+	if os.Getenv(resource.EnvTfAcc) == "" {
+		t.Skipf("Acceptance tests skipped unless env '%s' set", resource.EnvTfAcc)
+	}
+
 	versions, err := listAvailableSelfServiceUpgradeVersions(context.Background())
 	if err != nil {
 		t.Fatalf("could not list the available versions of app service %s: %v", globalAppServiceId, err)
