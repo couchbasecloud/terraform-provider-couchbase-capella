@@ -224,6 +224,71 @@ func TestAppServiceSelfServiceUpgradeVersionIdReplace(t *testing.T) {
 	}
 }
 
+func TestAppServiceSelfServiceUpgradeQueueAtReplace(t *testing.T) {
+	ctx := context.Background()
+	s := AppServiceSelfServiceUpgradeSchema()
+	queueAt, ok := s.Attributes["queue_at"].(*schema.StringAttribute)
+	require.True(t, ok)
+
+	const storedQueueAt, newQueueAt = "2026-08-24T02:30:00Z", "2026-08-25T04:00:00Z"
+	tests := []struct {
+		name         string
+		create       bool
+		currentState string
+		configured   types.String
+		wantReplace  bool
+	}{
+		{name: "pending changes in place", currentState: "pending", configured: types.StringValue(newQueueAt)},
+		{name: "queued changes in place", currentState: "queued", configured: types.StringValue(newQueueAt)},
+		{name: "completed replaces", currentState: "completed", configured: types.StringValue(newQueueAt), wantReplace: true},
+		{name: "failed replaces", currentState: "failed", configured: types.StringValue(newQueueAt), wantReplace: true},
+		{name: "cancelled replaces", currentState: "cancelled", configured: types.StringValue(newQueueAt), wantReplace: true},
+		{name: "unchanged queue_at does not replace", currentState: "cancelled", configured: types.StringValue(storedQueueAt)},
+		{name: "removed from config keeps the stored value", currentState: "cancelled", configured: types.StringNull()},
+		{name: "create does not replace", create: true, configured: types.StringValue(newQueueAt)},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			prior := testSelfServiceUpgradeState()
+			prior.CurrentState = types.StringValue(tc.currentState)
+
+			state := tfsdk.State{Schema: s}
+			require.False(t, state.Set(ctx, prior).HasError())
+			stateValue := types.StringValue(storedQueueAt)
+			if tc.create {
+				state.Raw = tftypes.NewValue(s.Type().TerraformType(ctx), nil)
+				stateValue = types.StringNull()
+			}
+			// An unconfigured optional and computed attribute is planned as unknown.
+			planValue := tc.configured
+			if planValue.IsNull() {
+				planValue = types.StringUnknown()
+			}
+			plan := tfsdk.Plan{Schema: s}
+			require.False(t, plan.Set(ctx, prior).HasError())
+
+			var gotReplace bool
+			for _, modifier := range queueAt.PlanModifiers {
+				req := planmodifier.StringRequest{
+					Path:        path.Root("queue_at"),
+					State:       state,
+					StateValue:  stateValue,
+					Plan:        plan,
+					PlanValue:   planValue,
+					ConfigValue: tc.configured,
+				}
+				resp := planmodifier.StringResponse{PlanValue: planValue}
+				modifier.PlanModifyString(ctx, req, &resp)
+				require.False(t, resp.Diagnostics.HasError())
+				planValue = resp.PlanValue
+				gotReplace = gotReplace || resp.RequiresReplace
+			}
+
+			assert.Equal(t, tc.wantReplace, gotReplace)
+		})
+	}
+}
+
 func TestAppServiceSelfServiceUpgradeCreateRequestBody(t *testing.T) {
 	immediate, err := json.Marshal(appservice_self_service_upgrade.CreateRequest{VersionId: "3.1.8"})
 	require.NoError(t, err)
