@@ -29,14 +29,15 @@ func AppServiceSelfServiceUpgradeSchema() schema.Schema {
 	id.MarkdownDescription = capellaschema.SelfServiceUpgradeIdDescription
 	capellaschema.AddAttr(attrs, "id", appServiceSelfServiceUpgradeBuilder, id)
 
-	// PUT replaces the version of a pending upgrade in place. Once the upgrade has finished the API
-	// refuses the PUT, so a new version replaces the resource instead.
+	// PUT replaces the version and queue time of a pending upgrade in place. Once the upgrade has
+	// finished the API refuses the PUT, so a change to either replaces the resource instead.
 	versionId := requiredStringAttributeNoReplace()
 	versionId.PlanModifiers = append(versionId.PlanModifiers, requiresReplaceOnceFinished())
 	versionId.MarkdownDescription = capellaschema.SelfServiceUpgradeVersionIdDescription
 	capellaschema.AddAttr(attrs, "version_id", appServiceSelfServiceUpgradeBuilder, versionId, "CreateSelfServiceUpgradeRequest")
 
 	queueAt := rfc3339Attribute(optional, computed, useStateForUnknown)
+	queueAt.PlanModifiers = append(queueAt.PlanModifiers, requiresReplaceOnceFinished())
 	queueAt.MarkdownDescription = capellaschema.SelfServiceUpgradeQueueAtDescription
 	capellaschema.AddAttr(attrs, "queue_at", appServiceSelfServiceUpgradeBuilder, queueAt, "CreateSelfServiceUpgradeRequest")
 
@@ -54,7 +55,7 @@ func AppServiceSelfServiceUpgradeSchema() schema.Schema {
 		MarkdownDescription: "Manages a self-service upgrade of an App Service, either now or at `queue_at`. " +
 			"Pick `version_id` from the `couchbase-capella_app_service_self_service_upgrade_available_versions` data source.\n\n" +
 			"`version_id` and `queue_at` can be changed in place while the upgrade is `pending`. " +
-			"Changing `version_id` after the upgrade has finished replaces the resource with a new upgrade. " +
+			"Changing `version_id` or `queue_at` after the upgrade has finished replaces the resource with a new upgrade. " +
 			"Destroying this resource cancels a `pending` upgrade; an upgrade that has finished (`completed`, `failed` or `cancelled`) is only removed from the Terraform state. " +
 			"An upgrade that has already started cannot be cancelled.\n\n" +
 			"The self-service upgrade endpoints are only available to organizations enabled for self-service upgrades.",

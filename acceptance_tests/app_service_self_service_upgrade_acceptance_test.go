@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"testing"
 	"time"
 
@@ -156,6 +157,84 @@ func TestAccAppServiceSelfServiceUpgradeResource(t *testing.T) {
 			// Delete testing automatically occurs in TestCase
 		},
 	})
+}
+
+// TestAccAppServiceSelfServiceUpgrade_AV_153989 cancels the upgrade outside Terraform, then changes
+// queue_at. Capella refuses to update a cancelled upgrade, so the change must replace the resource with
+// a new upgrade rather than fail in place. It runs sequentially for the same reason as
+// TestAccAppServiceSelfServiceUpgradeResource.
+func TestAccAppServiceSelfServiceUpgrade_AV_153989(t *testing.T) {
+	// The version lookup talks to the API before resource.Test runs, so it has to apply the
+	// acceptance-test gate itself.
+	if os.Getenv(resource.EnvTfAcc) == "" {
+		t.Skipf("Acceptance tests skipped unless env '%s' set", resource.EnvTfAcc)
+	}
+
+	versions, err := listAvailableSelfServiceUpgradeVersions(context.Background())
+	if err != nil {
+		t.Fatalf("could not list the available versions of app service %s: %v", globalAppServiceId, err)
+	}
+	if len(versions) == 0 {
+		t.Skip("no self-service upgrade version is available for app service " + globalAppServiceId)
+	}
+	versionId := versions[0].Id
+
+	resourceName := randomStringWithPrefix("tf_acc_app_service_self_service_upgrade_")
+	resourceReference := "couchbase-capella_app_service_self_service_upgrade." + resourceName
+
+	// The API accepts a queue time at most 7 days ahead.
+	now := time.Now().UTC().Truncate(time.Minute)
+	queueAt := now.Add(5 * 24 * time.Hour).Format(time.RFC3339)
+	laterQueueAt := now.Add(6 * 24 * time.Hour).Format(time.RFC3339)
+
+	var cancelledId string
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		CheckDestroy:             testAccCheckAppServiceSelfServiceUpgradeCancelled(resourceReference),
+		Steps: []resource.TestStep{
+			{
+				Config: testAccAppServiceSelfServiceUpgradeResourceConfig(resourceName, versionId, queueAt),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceReference, "current_state", "pending"),
+					resource.TestCheckResourceAttrWith(resourceReference, "id", func(id string) error {
+						cancelledId = id
+						return nil
+					}),
+				),
+			},
+			{
+				PreConfig: func() {
+					if err := cancelAppServiceSelfServiceUpgrade(context.Background(), cancelledId); err != nil {
+						t.Fatalf("could not cancel self-service upgrade %s outside Terraform: %v", cancelledId, err)
+					}
+				},
+				Config: testAccAppServiceSelfServiceUpgradeResourceConfig(resourceName, versionId, laterQueueAt),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(resourceReference, plancheck.ResourceActionDestroyBeforeCreate),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceReference, "queue_at", laterQueueAt),
+					resource.TestCheckResourceAttr(resourceReference, "current_state", "pending"),
+					resource.TestCheckResourceAttrWith(resourceReference, "id", func(id string) error {
+						if id == cancelledId {
+							return fmt.Errorf("id is still the cancelled upgrade %s, expected a new upgrade", id)
+						}
+						return nil
+					}),
+				),
+			},
+			// Destroy cancels the new upgrade, which CheckDestroy asserts.
+		},
+	})
+}
+
+// cancelAppServiceSelfServiceUpgrade cancels an upgrade through the API, as a user would in the UI.
+func cancelAppServiceSelfServiceUpgrade(ctx context.Context, upgradeId string) error {
+	cfg := api.EndpointCfg{Url: appServiceSelfServiceUpgradesURL() + "/" + upgradeId, Method: http.MethodDelete, SuccessStatus: http.StatusNoContent}
+	_, err := globalClient.ExecuteWithRetry(ctx, cfg, nil, globalToken, nil)
+	return err
 }
 
 func testAccAppServiceSelfServiceUpgradeResourceConfig(resourceName, versionId, queueAt string) string {
