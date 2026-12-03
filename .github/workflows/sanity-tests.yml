@@ -23,6 +23,7 @@ jobs:
       TF_VAR_auth_token: ${{ secrets.CAPELLA_AUTH_TOKEN }}
       TF_VAR_organization_id: ${{ secrets.CAPELLA_ORGANIZATION_ID }}
       TF_VAR_host: ${{ secrets.CAPELLA_HOST }}
+      TF_VAR_project_id: ${{ secrets.CAPELLA_PROJECT_ID }}
       CAPELLA_OPENAPI_SPEC_PATH: ${{ github.workspace }}/openapi.generated.yaml
 
     steps:
