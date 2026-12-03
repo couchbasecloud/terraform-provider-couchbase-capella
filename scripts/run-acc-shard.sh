@@ -23,7 +23,9 @@
 #
 # Each shard is its own `go test` process, so each runs TestMain and creates its
 # own project, cluster, app service and App Endpoint, and tears down only what it
-# created. Do not point both shards at the same resources with TF_VAR_project_id,
+# created. TF_ACC_SHARD gives each shard its own project name, so when the
+# project quota is full a shard can only reuse a project of its own shard and
+# never the one its sibling is about to delete. Do not point both shards at the same resources with TF_VAR_project_id,
 # TF_VAR_cluster_id or TF_VAR_app_service_id: the serial tests are serial because
 # they change those shared resources, and the parallel shard would then see them
 # change.
@@ -53,7 +55,14 @@ fi
 # starts with `func TestX(t *testing.T)` and ends at the first `}` in column one.
 # A test that only reaches ParallelTest through a helper is counted as serial and
 # runs in the serial shard, where it still runs in parallel.
-SERIAL_TESTS="$(awk '
+#
+# Every test in a file that manages couchbase-capella_user also goes to the
+# serial shard, parallel or not. Concurrent user deletes in one organization
+# return HTTP 500, which is why the organization role user tests are serial. In
+# one process they finish before the parallel user tests start; both shards use
+# the same organization, so splitting them would let the deletes overlap.
+USER_TEST_FILES="$(grep -l -E 'couchbase-capella_user[.\"]' acceptance_tests/*_test.go | paste -sd ' ' -)"
+SERIAL_TESTS="$(awk -v user_files=" $USER_TEST_FILES " '
     /^func Test[A-Za-z0-9_]+\(t \*testing\.T\)/ {
         match($0, /Test[A-Za-z0-9_]+/)
         name = substr($0, RSTART, RLENGTH)
@@ -62,7 +71,7 @@ SERIAL_TESTS="$(awk '
     }
     name != "" && /resource\.ParallelTest\(|t\.Parallel\(\)/ { parallel = 1 }
     name != "" && /^}/ {
-        if (!parallel) print name
+        if (!parallel || index(user_files, " " FILENAME " ")) print name
         name = ""
     }
 ' acceptance_tests/*_test.go | sort -u)"
@@ -92,4 +101,4 @@ printf '  %s\n' $SERIAL_TESTS
 echo "Timeout: $TEST_TIMEOUT"
 echo "=========================================="
 
-TF_ACC=1 go test -timeout="$TEST_TIMEOUT" -v ./acceptance_tests/ "${SELECT[@]}"
+TF_ACC=1 TF_ACC_SHARD="$SHARD" go test -timeout="$TEST_TIMEOUT" -v ./acceptance_tests/ "${SELECT[@]}"
