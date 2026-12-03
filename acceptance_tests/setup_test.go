@@ -156,69 +156,60 @@ func setup(ctx context.Context, client *api.Client) error {
 	return nil
 }
 
+// cleanup tears down the shared fixtures. It is best effort: a failed step is
+// logged and the remaining steps still run, so one stuck resource does not leak
+// everything after it (AV-154699). A wait only runs when its delete succeeded.
 func cleanup(ctx context.Context, client *api.Client) error {
-	if err := cleanupAppEndpointTestEnvironment(ctx, client); err != nil {
-		return err
+	var errs []error
+	try := func(step string, fn func() error) bool {
+		if err := fn(); err != nil {
+			log.Printf("cleanup: %s: %v", step, err)
+			errs = append(errs, fmt.Errorf("%s: %w", step, err))
+			return false
+		}
+		return true
 	}
 
+	try("app endpoint test environment", func() error { return cleanupAppEndpointTestEnvironment(ctx, client) })
+
 	if globalAppEndpointCreated {
-		if err := deleteFixtureEndpoint(ctx, client, globalAppEndpointName); err != nil {
-			return err
-		}
+		try("fixture app endpoint", func() error { return deleteFixtureEndpoint(ctx, client, globalAppEndpointName) })
 	}
 
 	if globalAppServiceCreated {
-		if err := destroyAppService(ctx, client); err != nil {
-			return err
-		}
-
-		if err := appServiceWait(ctx, client, true); err != nil {
-			return err
+		if try("app service", func() error { return destroyAppService(ctx, client) }) {
+			try("wait app service destroyed", func() error { return appServiceWait(ctx, client, true) })
 		}
 	}
 
 	if replicationAnchorCreated {
-		if err := destroyReplicationAnchor(ctx, client); err != nil {
-			return err
-		}
+		try("replication anchor", func() error { return destroyReplicationAnchor(ctx, client) })
 	}
 
 	if dmBucketCreated {
-		if err := destroyDMBucket(ctx, client); err != nil {
-			return err
-		}
+		try("data migration bucket", func() error { return destroyDMBucket(ctx, client) })
 	}
 
 	if dmClusterCreated {
-		if err := destroyDMCluster(ctx, client); err != nil {
-			return err
-		}
-
-		if err := dmClusterWait(ctx, client, true); err != nil {
-			return err
+		if try("data migration cluster", func() error { return destroyDMCluster(ctx, client) }) {
+			try("wait data migration cluster destroyed", func() error { return dmClusterWait(ctx, client, true) })
 		}
 	}
 
 	if globalClusterCreated {
-		if err := destroyCluster(ctx, client); err != nil {
-			return err
-		}
-
-		if err := clusterWait(ctx, client, true); err != nil {
-			return err
+		if try("cluster", func() error { return destroyCluster(ctx, client) }) {
+			try("wait cluster destroyed", func() error { return clusterWait(ctx, client, true) })
 		}
 	}
 
 	// Destroy snapshot cluster only if ensureSnapshotCluster() created one.
-	if err := destroySnapshotClusterIfCreated(ctx, client); err != nil {
-		return err
-	}
+	try("snapshot cluster", func() error { return destroySnapshotClusterIfCreated(ctx, client) })
 
+	// Attempted even after earlier failures: Capella rejects deleting a project
+	// that still holds clusters, but if they did go away the project should too.
 	if globalProjectCreated {
-		if err := destroyProject(ctx, client); err != nil {
-			return err
-		}
+		try("project", func() error { return destroyProject(ctx, client) })
 	}
 
-	return nil
+	return errors.Join(errs...)
 }
