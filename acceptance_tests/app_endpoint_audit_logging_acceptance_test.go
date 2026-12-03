@@ -60,6 +60,10 @@ func TestAccAppEndpointAuditLogging(t *testing.T) {
 					// The event IDs data source lists the endpoint's events, some of which can be filtered.
 					resource.TestCheckResourceAttrWith(eventIDsReference, "data.#", atLeastOne),
 					resource.TestCheckTypeSetElemNestedAttrs(eventIDsReference, "data.*", map[string]string{"filterable": "true"}),
+					resource.TestMatchTypeSetElemNestedAttrs(eventIDsReference, "data.*", map[string]*regexp.Regexp{
+						"id":   regexp.MustCompile(`^\d+$`),
+						"name": regexp.MustCompile(`.+`),
+					}),
 
 					// The config data source reads the same configuration.
 					resource.TestCheckResourceAttr(configReference, "app_endpoint_name", globalAppEndpointName),
@@ -97,6 +101,29 @@ func TestAccAppEndpointAuditLogging(t *testing.T) {
 					resource.TestCheckResourceAttr(configReference, "disabled_users.#", "0"),
 					resource.TestCheckResourceAttr(configReference, "disabled_roles.#", "1"),
 				),
+			},
+		},
+	})
+}
+
+// TestAccDatasourceAppEndpointAuditLogEventIDsInvalidEndpoint checks that the event IDs data source fails for an App
+// Endpoint that does not exist.
+func TestAccDatasourceAppEndpointAuditLogEventIDsInvalidEndpoint(t *testing.T) {
+	resource.ParallelTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		Steps: []resource.TestStep{
+			{
+				Config: fmt.Sprintf(`
+%[1]s
+data "couchbase-capella_app_endpoint_audit_log_event_ids" "invalid" {
+  organization_id   = "%[2]s"
+  project_id        = "%[3]s"
+  cluster_id        = "%[4]s"
+  app_service_id    = "%[5]s"
+  app_endpoint_name = "tf_acc_no_such_endpoint"
+}
+`, globalProviderBlock, globalOrgId, globalProjectId, globalClusterId, globalAppServiceId),
+				ExpectError: regexp.MustCompile(`Error Reading App Endpoint Audit Log Event IDs`),
 			},
 		},
 	})

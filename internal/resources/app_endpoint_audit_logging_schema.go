@@ -24,17 +24,20 @@ func AppEndpointAuditLoggingSchema() schema.Schema {
 	capellaschema.AddAttr(attrs, "app_endpoint_name", appEndpointAuditLoggingBuilder, stringAttribute([]string{required, requiresReplace}, validator.String(stringvalidator.LengthAtLeast(1))))
 
 	capellaschema.AddAttr(attrs, "audit_enabled", appEndpointAuditLoggingBuilder, boolAttribute(computed, optional, useStateForUnknown))
-	capellaschema.AddAttr(attrs, "enabled_event_ids", appEndpointAuditLoggingBuilder, &schema.SetAttribute{
+	// The OpenAPI spec has no description for enabled_event_ids.
+	enabledEventIds := &schema.SetAttribute{
 		Computed:      true,
 		Optional:      true,
 		ElementType:   types.Int64Type,
 		PlanModifiers: []planmodifier.Set{setplanmodifier.UseStateForUnknown()},
-	})
+	}
+	enabledEventIds.MarkdownDescription = "The IDs of the audit events to log for the App Endpoint. Use the `couchbase-capella_app_endpoint_audit_log_event_ids` data source to find the valid IDs."
+	capellaschema.AddAttr(attrs, "enabled_event_ids", appEndpointAuditLoggingBuilder, enabledEventIds)
 	capellaschema.AddAttr(attrs, "disabled_users", appEndpointAuditLoggingBuilder, disabledUserRoleSetAttribute())
 	capellaschema.AddAttr(attrs, "disabled_roles", appEndpointAuditLoggingBuilder, disabledUserRoleSetAttribute())
 
 	return schema.Schema{
-		MarkdownDescription: "Manages the audit logging configuration of an App Endpoint. Destroying this resource removes it from the Terraform state only. The audit logging configuration in Capella stays in its last state. An attribute that is removed from the config keeps its value in Capella. To clear a set, give it an empty value.",
+		MarkdownDescription: "Manages the audit logging configuration of an App Endpoint. Destroying this resource removes it from the Terraform state only. The audit logging configuration in Capella stays in its last state. This is different from `couchbase-capella_app_service_audit_logging`, which disables audit logging in Capella when it is destroyed. An attribute that is removed from the config keeps its value in Capella. To clear a set, give it an empty value.",
 		Attributes:          attrs,
 	}
 }

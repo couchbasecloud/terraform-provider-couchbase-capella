@@ -1,6 +1,8 @@
 package datasources
 
 import (
+	"strings"
+
 	"github.com/hashicorp/terraform-plugin-framework-validators/setvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
@@ -26,14 +28,19 @@ func AppServicePrivateEndpointsSchema() schema.Schema {
 
 	// status filters the list in the provider, as the list endpoint has no status query parameter.
 	// When omitted, private endpoints in every state are returned.
-	capellaschema.AddAttr(attrs, "status", appServicePrivateEndpointsBuilder, &schema.SetAttribute{
+	// The OpenAPI spec describes status as the status of one endpoint, so the filter replaces that sentence
+	// and keeps the valid values that AddAttr adds.
+	status := &schema.SetAttribute{
 		Optional:    true,
 		ElementType: types.StringType,
 		Validators: []validator.Set{
 			setvalidator.SizeAtLeast(1),
 			setvalidator.ValueStringsAre(stringvalidator.OneOf(appServicePrivateEndpointStatuses...)),
 		},
-	})
+	}
+	capellaschema.AddAttr(attrs, "status", appServicePrivateEndpointsBuilder, status)
+	status.MarkdownDescription = strings.Replace(status.MarkdownDescription, "The status of the private endpoint.",
+		"The statuses to filter the private endpoints by. When omitted, private endpoints in every status are returned.", 1)
 
 	dataAttrs := make(map[string]schema.Attribute)
 	capellaschema.AddAttr(dataAttrs, "id", appServicePrivateEndpointsBuilder, computedString())
