@@ -1,10 +1,14 @@
 name: Sanity Tests
 
 # Runs the P0 acceptance test suite (acceptance_tests/sanity.list) as the
-# pull request gate.
+# pull request gate for PRs into main. PRs into feature branches are skipped so
+# work-in-progress changes don't run against, and leak resources into, the
+# shared sanity tenant.
 on:
   workflow_dispatch:
   pull_request:
+    branches:
+      - main
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
