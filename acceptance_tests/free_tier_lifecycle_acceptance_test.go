@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
@@ -40,6 +41,13 @@ import (
 // such as the replications list then fail with a 422 for the whole project
 // (AV-154440, AV-154441).
 func TestAccFreeTierClusterLifecycle(t *testing.T) {
+	// The project is created through the API before resource.Test runs, so this test
+	// applies the acceptance-test gate itself. Without it, a run with the fixture
+	// environment configured but TF_ACC unset would create and delete a real project.
+	if os.Getenv(resource.EnvTfAcc) == "" {
+		t.Skipf("Acceptance tests skipped unless env '%s' set", resource.EnvTfAcc)
+	}
+
 	projectId := createFreeTierLifecycleProject(t)
 	clusterName := randomStringWithPrefix("tf_acc_free_tier_lifecycle_cluster_")
 	bucketName := randomStringWithPrefix("tf_acc_free_tier_lifecycle_bucket_")
