@@ -3,6 +3,7 @@ package resources
 import (
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/mapvalidator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/setvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -79,7 +80,7 @@ func otelExportDestinationAttribute() *schema.SingleNestedAttribute {
 func otelMetricsExportTargetsAttribute() *schema.ListNestedAttribute {
 	targetAttrs := make(map[string]schema.Attribute)
 	capellaschema.AddAttr(targetAttrs, "cluster_id", otelMetricsExportBuilder, stringAttribute([]string{required}, stringvalidator.RegexMatches(uuidRegex, "must be a valid UUID")), "OtelExportMetricsTarget")
-	capellaschema.AddAttr(targetAttrs, "services", otelMetricsExportBuilder, stringSetAttribute(required), "OtelExportMetricsTarget")
+	capellaschema.AddAttr(targetAttrs, "services", otelMetricsExportBuilder, nonEmptyStringSet(true), "OtelExportMetricsTarget")
 
 	return &schema.ListNestedAttribute{
 		Required:     true,
@@ -92,11 +93,22 @@ func otelMetricsExportMetricsAttribute() *schema.ListNestedAttribute {
 	metricAttrs := make(map[string]schema.Attribute)
 	capellaschema.AddAttr(metricAttrs, "service", otelMetricsExportBuilder, stringAttribute([]string{required}), "OtelExportMetricSelection")
 	capellaschema.AddAttr(metricAttrs, "all", otelMetricsExportBuilder, boolDefaultAttribute(false, optional, computed), "OtelExportMetricSelection")
-	capellaschema.AddAttr(metricAttrs, "metric_names", otelMetricsExportBuilder, stringSetAttribute(optional), "OtelExportMetricSelection")
+	capellaschema.AddAttr(metricAttrs, "metric_names", otelMetricsExportBuilder, nonEmptyStringSet(false), "OtelExportMetricSelection")
 
 	return &schema.ListNestedAttribute{
 		Required:     true,
 		NestedObject: schema.NestedAttributeObject{Attributes: metricAttrs},
 		Validators:   []validator.List{listvalidator.SizeAtLeast(1)},
+	}
+}
+
+// nonEmptyStringSet refuses an empty set. The API drops an empty list from its response, so an
+// empty set would read back as null and fail the apply with an inconsistent result.
+func nonEmptyStringSet(isRequired bool) *schema.SetAttribute {
+	return &schema.SetAttribute{
+		Required:    isRequired,
+		Optional:    !isRequired,
+		ElementType: types.StringType,
+		Validators:  []validator.Set{setvalidator.SizeAtLeast(1)},
 	}
 }

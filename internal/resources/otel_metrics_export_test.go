@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -220,4 +221,54 @@ func TestOtelMetricsExportAgainstAFakeAPI(t *testing.T) {
 	credential, ok := destination["credential"].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, "abcdef1234567890", credential["secret"], "every update sends the secret")
+}
+
+// An explicitly empty set is refused at plan time. The API drops an empty list from its
+// response, so accepting one would fail the apply with an inconsistent result.
+func TestOtelMetricsExportRefusesEmptySets(t *testing.T) {
+	stub := &otelMetricsStub{}
+	server := httptest.NewServer(stub)
+	defer server.Close()
+
+	config := func(targets, metrics string) string {
+		return fmt.Sprintf(`
+provider "couchbase-capella" {
+  host                 = %q
+  authentication_token = "test-token"
+}
+
+resource "couchbase-capella_otel_metrics_export" "dd" {
+  organization_id = %q
+  project_id      = %q
+  name            = "dd-metrics"
+  kind            = "datadog"
+
+  destination = {
+    endpoint   = "https://otlp.datadoghq.com/v1/metrics"
+    credential = { secret = "abcdef1234567890" }
+  }
+
+  targets = [%s]
+  metrics = [%s]
+}
+`, server.URL, otelMetricsOrgId, otelMetricsProjectId, targets, metrics)
+	}
+
+	target := fmt.Sprintf(`{ cluster_id = %q, services = ["data"] }`, otelMetricsClusterId)
+	emptySet := regexp.MustCompile(`(?s)set must contain at least 1 elements`)
+
+	for name, cfg := range map[string]string{
+		"empty metric_names":          config(target, `{ service = "data", metric_names = [] }`),
+		"empty metric_names with all": config(target, `{ service = "data", all = true, metric_names = [] }`),
+		"empty services":              config(fmt.Sprintf(`{ cluster_id = %q, services = [] }`, otelMetricsClusterId), `{ service = "data", all = true }`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			resource.UnitTest(t, resource.TestCase{
+				ProtoV6ProviderFactories: otelMetricsProviderFactories(),
+				Steps:                    []resource.TestStep{{Config: cfg, ExpectError: emptySet}},
+			})
+		})
+	}
+
+	assert.Empty(t, stub.requests, "an empty set is refused before any request is sent")
 }
