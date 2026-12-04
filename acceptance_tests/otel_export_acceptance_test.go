@@ -1,0 +1,128 @@
+package acceptance_tests
+
+import (
+	"fmt"
+	"os"
+	"testing"
+
+	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
+)
+
+// otelDatadogKey returns the Datadog API key the OpenTelemetry export tests send metrics with.
+// Capella checks the destination accepts the credential before it saves an integration, so
+// these tests need a real key and are skipped without one.
+func otelDatadogKey(t *testing.T) string {
+	t.Helper()
+
+	key := os.Getenv("ACC_OTEL_DATADOG_API_KEY")
+	if key == "" {
+		t.Skip("ACC_OTEL_DATADOG_API_KEY is not set; the OpenTelemetry export tests need a Datadog API key")
+	}
+
+	return key
+}
+
+// TestAccOtelMetricsExportResource creates a metrics export, reads it through both data
+// sources, updates it, imports it and deletes it.
+func TestAccOtelMetricsExportResource(t *testing.T) {
+	key := otelDatadogKey(t)
+
+	name := randomStringWithPrefix("tf_acc_otel_metrics_")
+	res := "couchbase-capella_otel_metrics_export." + name
+	single := "data.couchbase-capella_otel_export_integration." + name
+	list := "data.couchbase-capella_otel_export_integrations." + name
+
+	resource.ParallelTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccOtelMetricsExportConfig(name, name, key, false, `tags = { env = "acc" }`),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttrSet(res, "id"),
+					resource.TestCheckResourceAttr(res, "name", name),
+					resource.TestCheckResourceAttr(res, "kind", "datadog"),
+					resource.TestCheckResourceAttr(res, "enabled", "false"),
+					resource.TestCheckResourceAttrSet(res, "destination.credential.header_name"),
+					resource.TestCheckResourceAttr(res, "destination.credential.secret_last4", key[len(key)-4:]),
+					resource.TestCheckResourceAttr(res, "targets.0.cluster_id", globalClusterId),
+					resource.TestCheckResourceAttr(res, "metrics.0.all", "true"),
+					resource.TestCheckResourceAttr(res, "metrics.1.metric_names.#", "1"),
+					resource.TestCheckResourceAttr(res, "tags.env", "acc"),
+					resource.TestCheckResourceAttrSet(res, "connection_status"),
+					resource.TestCheckResourceAttrSet(res, "audit.created_by"),
+
+					resource.TestCheckResourceAttrPair(single, "name", res, "name"),
+					resource.TestCheckResourceAttr(single, "signal", "metrics"),
+					resource.TestCheckResourceAttr(single, "destination.credential.secret_last4", key[len(key)-4:]),
+					resource.TestCheckResourceAttrSet(list, "data.#"),
+				),
+			},
+			{
+				Config: testAccOtelMetricsExportConfig(name, name+"_renamed", key, true, ""),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(res, "name", name+"_renamed"),
+					resource.TestCheckResourceAttr(res, "enabled", "true"),
+					resource.TestCheckNoResourceAttr(res, "tags"),
+				),
+			},
+			{
+				ResourceName:      res,
+				ImportState:       true,
+				ImportStateVerify: true,
+				ImportStateIdFunc: func(s *terraform.State) (string, error) {
+					rs, ok := s.RootModule().Resources[res]
+					if !ok {
+						return "", fmt.Errorf("resource %s not found in state", res)
+					}
+
+					return fmt.Sprintf("id=%s,organization_id=%s,project_id=%s",
+						rs.Primary.Attributes["id"], globalOrgId, globalProjectId), nil
+				},
+				// The API never returns the secret.
+				ImportStateVerifyIgnore: []string{"destination.credential.secret"},
+			},
+		},
+	})
+}
+
+func testAccOtelMetricsExportConfig(label, name, key string, enabled bool, extra string) string {
+	return fmt.Sprintf(`
+%[1]s
+
+resource "couchbase-capella_otel_metrics_export" "%[2]s" {
+  organization_id = %[4]q
+  project_id      = %[5]q
+  name            = %[3]q
+  kind            = "datadog"
+  enabled         = %[8]t
+
+  destination = {
+    endpoint   = "https://otlp.datadoghq.com/v1/metrics"
+    credential = { secret = %[7]q }
+  }
+
+  targets = [{ cluster_id = %[6]q, services = ["data", "query"] }]
+
+  metrics = [
+    { service = "data", all = true },
+    { service = "query", metric_names = ["n1ql_requests"] },
+  ]
+  %[9]s
+}
+
+data "couchbase-capella_otel_export_integration" "%[2]s" {
+  organization_id = %[4]q
+  project_id      = %[5]q
+  id              = couchbase-capella_otel_metrics_export.%[2]s.id
+}
+
+data "couchbase-capella_otel_export_integrations" "%[2]s" {
+  organization_id = %[4]q
+  project_id      = %[5]q
+  signal          = "metrics"
+
+  depends_on = [couchbase-capella_otel_metrics_export.%[2]s]
+}
+`, globalProviderBlock, label, name, globalOrgId, globalProjectId, globalClusterId, key, enabled, extra)
+}
