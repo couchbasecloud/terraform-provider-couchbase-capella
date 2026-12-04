@@ -60,7 +60,7 @@ func (o *OtelMetricsExport) Validate() (map[Attr]string, error) {
 
 	IDs, err := validateSchemaState(state)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", errors.ErrValidatingResource, err)
+		return nil, fmt.Errorf("%w: %w", errors.ErrValidatingResource, err)
 	}
 
 	return IDs, nil
@@ -76,7 +76,7 @@ func NewOtelMetricsExport(
 ) (*OtelMetricsExport, error) {
 	audit, diags := types.ObjectValueFrom(ctx, CouchbaseAuditData{}.AttributeTypes(), NewCouchbaseAuditData(integration.Audit))
 	if diags.HasError() {
-		return nil, fmt.Errorf("%s: %v", errors.ErrUnableToConvertAuditData, diags.Errors())
+		return nil, fmt.Errorf("%w: %v", errors.ErrUnableToConvertAuditData, diags.Errors())
 	}
 
 	credential := &OtelExportCredential{
