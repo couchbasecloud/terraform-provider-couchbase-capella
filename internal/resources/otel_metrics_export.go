@@ -266,7 +266,7 @@ func (o *OtelMetricsExport) retrieveOtelMetricsExport(
 
 	integration := otelexportapi.GetOtelExportIntegrationResponse{}
 	if err := json.Unmarshal(response.Body, &integration); err != nil {
-		return nil, fmt.Errorf("%s: %w", internalerrors.ErrUnmarshallingResponse, err)
+		return nil, fmt.Errorf("%w: %w", internalerrors.ErrUnmarshallingResponse, err)
 	}
 
 	return providerschema.NewOtelMetricsExport(ctx, integration, organizationId, projectId, secret)
