@@ -75,3 +75,13 @@ Required:
 - `domain` (String) - Domain of the user/role. Can be used to filter logs by domain. Example values: sgw cbs
 - `name` (String) - Name of the user/role
  - **Constraints**: Maximum length: 256 characters
+
+## Import
+
+Import is supported using the following syntax:
+
+The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
+
+```shell
+terraform import couchbase-capella_app_endpoint_audit_logging.new_app_endpoint_audit_logging app_endpoint_name=<app_endpoint_name>,app_service_id=<app_service_id>,cluster_id=<cluster_id>,project_id=<project_id>,organization_id=<organization_id>
+```
