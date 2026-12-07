@@ -2,7 +2,9 @@
 
 This example shows how to set up and manage audit log streaming for a Capella App Service.
 
-Audit logging must be enabled on the App Service before you configure audit log streaming. Otherwise, the API returns the error "Audit Logging Must Be Enabled To Utilize This Feature".
+Audit logging must be enabled on the App Service before you configure audit log streaming. Otherwise, the API returns the error "Audit Logging Must Be Enabled To Utilize This Feature". This applies also when `streaming_enabled` is `false`.
+
+Thus the example also has a `couchbase-capella_app_service_audit_logging` resource, and the audit log streaming resource has a `depends_on` on it. Terraform enables audit logging first. Audit logging cannot be disabled while audit log streaming is configured, so on destroy Terraform removes audit log streaming first.
 
 To run, configure your Couchbase Capella provider as described in README in the root of this project.
 
@@ -10,10 +12,10 @@ To run, configure your Couchbase Capella provider as described in README in the 
 
 In this example, we are going to do the following.
 
-1. CREATE: Configure audit log streaming for an App Service as stated in the `create_app_service_audit_log_streaming.tf` file.
+1. CREATE: Enable audit logging and configure audit log streaming for an App Service as stated in the `create_app_service_audit_log_streaming.tf` file.
 2. UPDATE: Pause audit log streaming, then change the excluded App Endpoints.
 3. IMPORT: Import audit log streaming that is configured for an App Service but is not in the Terraform state file.
-4. DELETE: Disable audit log streaming and remove its configuration.
+4. DELETE: Disable audit log streaming and remove its configuration, then disable audit logging.
 
 This example uses Datadog. The variables, `terraform.template.tfvars` and the resource file also have commented-out settings for Sumo Logic, Elasticsearch, Grafana Loki, Splunk, Dynatrace and a custom HTTP collector. To use one of them, uncomment its settings, comment out the Datadog settings, and change `output_type`.
 
@@ -47,7 +49,15 @@ Terraform will perform the following actions:
       + streaming_enabled      = true
     }
 
-Plan: 1 to add, 0 to change, 0 to destroy.
+  # couchbase-capella_app_service_audit_logging.new_app_service_audit_logging will be created
+  + resource "couchbase-capella_app_service_audit_logging" "new_app_service_audit_logging" {
+      + app_service_id  = "ffffffff-aaaa-1414-eeee-000000000000"
+      + cluster_id      = "ffffffff-aaaa-1414-eeee-000000000000"
+      + organization_id = "ffffffff-aaaa-1414-eeee-000000000000"
+      + project_id      = "ffffffff-aaaa-1414-eeee-000000000000"
+    }
+
+Plan: 2 to add, 0 to change, 0 to destroy.
 
 Changes to Outputs:
   + new_app_service_audit_log_streaming = (sensitive value)
@@ -58,10 +68,12 @@ Do you want to perform these actions?
 
   Enter a value: yes
 
+couchbase-capella_app_service_audit_logging.new_app_service_audit_logging: Creating...
+couchbase-capella_app_service_audit_logging.new_app_service_audit_logging: Creation complete after 1s
 couchbase-capella_app_service_audit_log_streaming.new_app_service_audit_log_streaming: Creating...
 couchbase-capella_app_service_audit_log_streaming.new_app_service_audit_log_streaming: Creation complete after 7s
 
-Apply complete! Resources: 1 added, 0 changed, 0 destroyed.
+Apply complete! Resources: 2 added, 0 changed, 0 destroyed.
 
 Outputs:
 
@@ -119,20 +131,22 @@ Import successful!
 The API does not return credentials, so `credentials` is null in the state after an import. The next `terraform apply` sends the configured credentials again in a PUT request.
 
 ## DELETE
-### Disable audit log streaming
+### Disable audit log streaming and audit logging
 
 Command: `terraform destroy`
 
-The provider sends a PUT request with only `streamingEnabled: false`. This disables audit log streaming and removes the collector configuration, including the credentials.
+The provider sends a PUT request with only `streamingEnabled: false`. This disables audit log streaming and removes the collector configuration, including the credentials. Then the provider disables audit logging on the App Service.
 
 Sample Output:
 ```
 $ terraform destroy
 ...
-Plan: 0 to add, 0 to change, 1 to destroy.
+Plan: 0 to add, 0 to change, 2 to destroy.
 ...
 couchbase-capella_app_service_audit_log_streaming.new_app_service_audit_log_streaming: Destroying...
 couchbase-capella_app_service_audit_log_streaming.new_app_service_audit_log_streaming: Destruction complete after 1m2s
+couchbase-capella_app_service_audit_logging.new_app_service_audit_logging: Destroying...
+couchbase-capella_app_service_audit_logging.new_app_service_audit_logging: Destruction complete after 1s
 
-Destroy complete! Resources: 1 destroyed.
+Destroy complete! Resources: 2 destroyed.
 ```

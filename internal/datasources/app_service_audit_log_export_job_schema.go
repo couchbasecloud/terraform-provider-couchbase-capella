@@ -17,11 +17,12 @@ func AppServiceAuditLogExportJobSchema() schema.Schema {
 	capellaschema.AddAttr(attrs, "project_id", appServiceAuditLogExportJobBuilder, requiredUUIDString())
 	capellaschema.AddAttr(attrs, "cluster_id", appServiceAuditLogExportJobBuilder, requiredUUIDString())
 	capellaschema.AddAttr(attrs, "app_service_id", appServiceAuditLogExportJobBuilder, requiredUUIDString())
-	capellaschema.AddAttr(attrs, "id", appServiceAuditLogExportJobBuilder, requiredStringWithValidator())
-	capellaschema.AddAttr(attrs, "tenant_id", appServiceAuditLogExportJobBuilder, computedString())
-	capellaschema.AddAttr(attrs, "status", appServiceAuditLogExportJobBuilder, computedString())
-	capellaschema.AddAttr(attrs, "download_id", appServiceAuditLogExportJobBuilder, computedString())
-	capellaschema.AddAttr(attrs, "download_expires", appServiceAuditLogExportJobBuilder, computedString())
+	// tfplugindocs lists a top-level id with no description as read-only, even when it is required.
+	capellaschema.AddAttr(attrs, "id", appServiceAuditLogExportJobBuilder, withDescription(requiredStringWithValidator(), "The ID of the audit log export job."))
+	capellaschema.AddAttr(attrs, "tenant_id", appServiceAuditLogExportJobBuilder, withDescription(computedString(), "The ID of the tenant (organization) that owns the export job."))
+	capellaschema.AddAttr(attrs, "status", appServiceAuditLogExportJobBuilder, withDescription(computedString(), "The status of the export job."))
+	capellaschema.AddAttr(attrs, "download_id", appServiceAuditLogExportJobBuilder, withDescription(computedString(), "The ID used to download the exported audit logs."))
+	capellaschema.AddAttr(attrs, "download_expires", appServiceAuditLogExportJobBuilder, withDescription(computedString(), "The RFC3339 timestamp at which the download expires."))
 	capellaschema.AddAttr(attrs, "audit", appServiceAuditLogExportJobBuilder, computedAudit())
 
 	return schema.Schema{

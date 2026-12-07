@@ -267,7 +267,7 @@ func (a *AppServiceAuditLogExportJob) refresh(ctx context.Context, state provide
 
 	state.Audit = types.ObjectNull(providerschema.CouchbaseAuditData{}.AttributeTypes())
 	if exportResp.Audit != nil {
-		audit := providerschema.NewCouchbaseAuditData(api.CouchbaseAuditData(*exportResp.Audit))
+		audit := providerschema.NewCouchbaseAuditDataRFC3339(api.CouchbaseAuditData(*exportResp.Audit))
 		auditObj, diags := types.ObjectValueFrom(ctx, audit.AttributeTypes(), audit)
 		if diags.HasError() {
 			return nil, fmt.Errorf("%w: %v", errors.ErrUnableToConvertAuditData, diags.Errors())

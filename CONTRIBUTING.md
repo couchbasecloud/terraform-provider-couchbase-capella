@@ -267,6 +267,8 @@ $ terraform import RESOURCE_TYPE.NAME RESOURCE_IDENTIFIER
 
 ~> **Notice:** Acceptance tests create real resources, and often cost money to run. Please note in any PRs made if you are unable to pay to run acceptance tests for your contribution. We will accept "best effort" implementations of acceptance tests in this case and run them for you on our side. This may delay the contribution but we do not want your contribution blocked by funding.
 - Run `make testacc`
+- To finish sooner, run `make testacc-serial` and `make testacc-parallel` at the same time, for example in two terminals. Together they run the same tests as `make testacc`. Each creates and removes its own project, cluster and app service, so don't set `TF_VAR_project_id`, `TF_VAR_cluster_id` or `TF_VAR_app_service_id` for them.
+- Don't let a test rely on another test's side effects, such as a resource or setting a different test left behind. In `make testacc` every non-parallel test finishes before the parallel tests start, so such a dependency can pass there and then fail in the split run, where the two halves use different resources. Create or set what a test needs in the test itself.
 
 ## Appendix B - Creating your own environment variables
 
