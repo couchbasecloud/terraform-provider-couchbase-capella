@@ -72,6 +72,8 @@ func TestAccDatasourceAppServiceAuditLoggingStateDisabled(t *testing.T) {
 		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
 		Steps: []resource.TestStep{
 			{
+				// The App Service can be a reused one, so audit logging can be on at the start.
+				PreConfig: func() { disableAppServiceAuditLogging(t) },
 				Config: fmt.Sprintf(`
 %[1]s
 data "couchbase-capella_app_service_audit_logging_state" "disabled" {
