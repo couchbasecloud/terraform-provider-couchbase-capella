@@ -3,6 +3,7 @@ package resources
 import (
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -298,7 +299,13 @@ func (a *AppServiceAuditLogExportJob) waitForFinalStatus(ctx context.Context, st
 		case <-ticker.C:
 			refreshed, err := a.refresh(ctx, state)
 			if err != nil {
-				return last, fmt.Errorf("%s", api.ParseError(err))
+				// A 4xx API error is permanent. Any other read error can be transient, so poll again until the deadline.
+				var apiErr *api.Error
+				if stderrors.As(err, &apiErr) && apiErr.HttpStatusCode < http.StatusInternalServerError {
+					return last, fmt.Errorf("%s", api.ParseError(err))
+				}
+				tflog.Warn(ctx, "could not read App Service audit log export job, retrying", map[string]interface{}{"error": err.Error()})
+				continue
 			}
 			last = refreshed
 
