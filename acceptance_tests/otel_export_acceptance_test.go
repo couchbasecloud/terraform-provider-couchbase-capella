@@ -19,6 +19,9 @@ func otelDatadogKey(t *testing.T) string {
 	if key == "" {
 		t.Skip("ACC_OTEL_DATADOG_API_KEY is not set; the OpenTelemetry export tests need a Datadog API key")
 	}
+	if len(key) < 4 {
+		t.Skip("ACC_OTEL_DATADOG_API_KEY is too short to be a Datadog API key")
+	}
 
 	return key
 }
@@ -27,6 +30,7 @@ func otelDatadogKey(t *testing.T) string {
 // sources, updates it, imports it and deletes it.
 func TestAccOtelMetricsExportResource(t *testing.T) {
 	key := otelDatadogKey(t)
+	last4 := key[len(key)-4:]
 
 	name := randomStringWithPrefix("tf_acc_otel_metrics_")
 	res := "couchbase-capella_otel_metrics_export." + name
@@ -44,7 +48,7 @@ func TestAccOtelMetricsExportResource(t *testing.T) {
 					resource.TestCheckResourceAttr(res, "kind", "datadog"),
 					resource.TestCheckResourceAttr(res, "enabled", "false"),
 					resource.TestCheckResourceAttrSet(res, "destination.credential.header_name"),
-					resource.TestCheckResourceAttr(res, "destination.credential.secret_last4", key[len(key)-4:]),
+					resource.TestCheckResourceAttr(res, "destination.credential.secret_last4", last4),
 					resource.TestCheckResourceAttr(res, "targets.0.cluster_id", globalClusterId),
 					resource.TestCheckResourceAttr(res, "metrics.0.all", "true"),
 					resource.TestCheckResourceAttr(res, "metrics.1.metric_names.#", "1"),
@@ -54,8 +58,8 @@ func TestAccOtelMetricsExportResource(t *testing.T) {
 
 					resource.TestCheckResourceAttrPair(single, "name", res, "name"),
 					resource.TestCheckResourceAttr(single, "signal", "metrics"),
-					resource.TestCheckResourceAttr(single, "destination.credential.secret_last4", key[len(key)-4:]),
-					resource.TestCheckResourceAttrSet(list, "data.#"),
+					resource.TestCheckResourceAttr(single, "destination.credential.secret_last4", last4),
+					resource.TestCheckTypeSetElemAttrPair(list, "data.*.id", res, "id"),
 				),
 			},
 			{
