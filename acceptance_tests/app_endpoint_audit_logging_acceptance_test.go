@@ -123,7 +123,8 @@ data "couchbase-capella_app_endpoint_audit_log_event_ids" "invalid" {
   app_endpoint_name = "tf_acc_no_such_endpoint"
 }
 `, globalProviderBlock, globalOrgId, globalProjectId, globalClusterId, globalAppServiceId),
-				ExpectError: regexp.MustCompile(`Error Reading App Endpoint Audit Log Event IDs`),
+				// The App Endpoint APIs return 403 or 404 for an App Endpoint that does not exist.
+				ExpectError: apiErrorPattern("Error Reading App Endpoint Audit Log Event IDs", "", "(403|404)"),
 			},
 		},
 	})
