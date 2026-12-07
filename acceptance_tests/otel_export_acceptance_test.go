@@ -1,12 +1,16 @@
 package acceptance_tests
 
 import (
+	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
+
+	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/api"
 )
 
 // otelDatadogKey returns the Datadog API key the OpenTelemetry export tests send metrics with.
@@ -39,9 +43,10 @@ func TestAccOtelMetricsExportResource(t *testing.T) {
 
 	resource.ParallelTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		CheckDestroy:             testAccCheckOtelMetricsExportDestroy(t),
 		Steps: []resource.TestStep{
 			{
-				Config: testAccOtelMetricsExportConfig(name, name, key, false, `tags = { env = "acc" }`),
+				Config: testAccOtelMetricsExportConfig(name, name, key, "enabled = false\n  tags = { env = \"acc\" }"),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttrSet(res, "id"),
 					resource.TestCheckResourceAttr(res, "name", name),
@@ -63,7 +68,7 @@ func TestAccOtelMetricsExportResource(t *testing.T) {
 				),
 			},
 			{
-				Config: testAccOtelMetricsExportConfig(name, name+"_renamed", key, true, ""),
+				Config: testAccOtelMetricsExportConfig(name, name+"_renamed", key, "enabled = true"),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(res, "name", name+"_renamed"),
 					resource.TestCheckResourceAttr(res, "enabled", "true"),
@@ -90,7 +95,64 @@ func TestAccOtelMetricsExportResource(t *testing.T) {
 	})
 }
 
-func testAccOtelMetricsExportConfig(label, name, key string, enabled bool, extra string) string {
+// TestAccOtelMetricsExportResourceDefaults creates an export with only the required
+// attributes and checks the defaults and computed values Capella fills in.
+func TestAccOtelMetricsExportResourceDefaults(t *testing.T) {
+	key := otelDatadogKey(t)
+
+	name := randomStringWithPrefix("tf_acc_otel_metrics_defaults_")
+	res := "couchbase-capella_otel_metrics_export." + name
+
+	resource.ParallelTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		CheckDestroy:             testAccCheckOtelMetricsExportDestroy(t),
+		Steps: []resource.TestStep{
+			{
+				Config: testAccOtelMetricsExportConfig(name, name, key, ""),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttrSet(res, "id"),
+					resource.TestCheckResourceAttr(res, "enabled", "true"),
+					resource.TestCheckNoResourceAttr(res, "tags"),
+					resource.TestCheckResourceAttrSet(res, "destination.credential.header_name"),
+					resource.TestCheckResourceAttrSet(res, "destination.credential.secret_last4"),
+					resource.TestCheckResourceAttrSet(res, "connection_status"),
+					resource.TestCheckResourceAttrSet(res, "audit.created_by"),
+					resource.TestCheckResourceAttrSet(res, "audit.created_at"),
+				),
+			},
+		},
+	})
+}
+
+// testAccCheckOtelMetricsExportDestroy checks that every export in the state is gone from
+// Capella. Only a not-found response counts as deleted; any other error fails the check.
+func testAccCheckOtelMetricsExportDestroy(t *testing.T) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		data := newTestClient(t)
+
+		for _, rs := range s.RootModule().Resources {
+			if rs.Type != "couchbase-capella_otel_metrics_export" {
+				continue
+			}
+
+			url := fmt.Sprintf("%s/v4/organizations/%s/projects/%s/otelExportIntegrations/%s",
+				data.HostURL, globalOrgId, globalProjectId, rs.Primary.ID)
+			cfg := api.EndpointCfg{Url: url, Method: http.MethodGet, SuccessStatus: http.StatusOK}
+
+			_, err := data.ClientV1.ExecuteWithRetry(context.Background(), cfg, nil, data.Token, nil)
+			if err == nil {
+				return fmt.Errorf("OpenTelemetry metrics export %s still exists after destroy", rs.Primary.ID)
+			}
+			if notFound, _ := api.CheckResourceNotFoundError(err); !notFound {
+				return fmt.Errorf("failed to check OpenTelemetry metrics export %s was deleted: %w", rs.Primary.ID, err)
+			}
+		}
+
+		return nil
+	}
+}
+
+func testAccOtelMetricsExportConfig(label, name, key, extra string) string {
 	return fmt.Sprintf(`
 %[1]s
 
@@ -99,7 +161,6 @@ resource "couchbase-capella_otel_metrics_export" "%[2]s" {
   project_id      = %[5]q
   name            = %[3]q
   kind            = "datadog"
-  enabled         = %[8]t
 
   destination = {
     endpoint   = "https://otlp.datadoghq.com/v1/metrics"
@@ -112,7 +173,7 @@ resource "couchbase-capella_otel_metrics_export" "%[2]s" {
     { service = "data", all = true },
     { service = "query", metric_names = ["n1ql_requests"] },
   ]
-  %[9]s
+  %[8]s
 }
 
 data "couchbase-capella_otel_export_integration" "%[2]s" {
@@ -128,5 +189,5 @@ data "couchbase-capella_otel_export_integrations" "%[2]s" {
 
   depends_on = [couchbase-capella_otel_metrics_export.%[2]s]
 }
-`, globalProviderBlock, label, name, globalOrgId, globalProjectId, globalClusterId, key, enabled, extra)
+`, globalProviderBlock, label, name, globalOrgId, globalProjectId, globalClusterId, key, extra)
 }
