@@ -20,3 +20,25 @@ variable "otel_export_signal" {
   type        = string
   default     = null
 }
+
+variable "cluster_id" {
+  description = "Capella Cluster ID to export metrics from"
+}
+
+variable "otel_export_secret" {
+  description = "Secret the destination authenticates with, such as a Datadog API key"
+  sensitive   = true
+}
+
+variable "otel_metrics_export" {
+  description = "OpenTelemetry metrics export configuration"
+
+  type = object({
+    name     = string
+    kind     = string
+    endpoint = string
+    services = list(string)
+    enabled  = optional(bool, true)
+    tags     = optional(map(string))
+  })
+}

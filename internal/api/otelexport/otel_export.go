@@ -51,3 +51,56 @@ type MetricSelection struct {
 	All         *bool    `json:"all,omitempty"`
 	MetricNames []string `json:"metricNames,omitempty"`
 }
+
+// CreateOtelExportMetricsRequest creates a metrics integration. Create always starts enabled.
+type CreateOtelExportMetricsRequest struct {
+	Name        string                   `json:"name"`
+	Kind        string                   `json:"kind"`
+	Destination CreateDestinationRequest `json:"destination"`
+	Targets     []MetricsTarget          `json:"targets"`
+	Metrics     []MetricSelection        `json:"metrics"`
+	Tags        map[string]string        `json:"tags,omitempty"`
+}
+
+// CreateDestinationRequest is where a new integration sends telemetry. The secret is required.
+type CreateDestinationRequest struct {
+	Endpoint   string            `json:"endpoint"`
+	Headers    map[string]string `json:"headers,omitempty"`
+	Credential CredentialRequest `json:"credential"`
+}
+
+// CredentialRequest carries the secret. HeaderName is derived for a known vendor.
+type CredentialRequest struct {
+	HeaderName *string `json:"headerName,omitempty"`
+	Secret     string  `json:"secret"`
+}
+
+// MetricsTarget is one cluster a metrics integration collects from.
+type MetricsTarget struct {
+	ClusterId string   `json:"clusterId"`
+	Services  []string `json:"services"`
+}
+
+// CreateOtelExportResponse is the id of a created integration.
+type CreateOtelExportResponse struct {
+	Id string `json:"id"`
+}
+
+// UpdateOtelExportMetricsRequest replaces a metrics integration's settings. Every field is
+// sent: an omitted field keeps its stored value, so leaving one out would not remove it.
+type UpdateOtelExportMetricsRequest struct {
+	Name        string                   `json:"name"`
+	Enabled     bool                     `json:"enabled"`
+	Destination UpdateDestinationRequest `json:"destination"`
+	Targets     []MetricsTarget          `json:"targets"`
+	Metrics     []MetricSelection        `json:"metrics"`
+	Tags        map[string]string        `json:"tags"`
+}
+
+// UpdateDestinationRequest sends the secret on every update, since the API refuses an endpoint
+// change without one. Headers is always sent: an empty map removes the stored headers.
+type UpdateDestinationRequest struct {
+	Endpoint   string            `json:"endpoint"`
+	Headers    map[string]string `json:"headers"`
+	Credential CredentialRequest `json:"credential"`
+}
