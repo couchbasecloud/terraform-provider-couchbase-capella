@@ -16,3 +16,16 @@ otel_metrics_export = {
   services = ["data", "query"]
   tags     = { env = "dev" }
 }
+
+otel_logs_export = {
+  name        = "datadog-logs"
+  kind        = "datadog"
+  endpoint    = "https://otlp.datadoghq.com/v1/logs"
+  log_sources = ["query", "audit"]
+  redaction = {
+    redact_query_text    = true
+    redact_document_keys = true
+    redact_user_names    = true
+  }
+  tags = { env = "dev" }
+}
