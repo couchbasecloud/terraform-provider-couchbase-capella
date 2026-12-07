@@ -279,7 +279,7 @@ func (a *AppServiceAuditLogExportJob) refresh(ctx context.Context, state provide
 	return &state, nil
 }
 
-// waitForFinalStatus polls the export job until its status is not pending.
+// waitForFinalStatus polls the export job until its status is a known final value.
 // With an error it still returns the last refreshed state, which is nil if no read succeeded.
 func (a *AppServiceAuditLogExportJob) waitForFinalStatus(ctx context.Context, state providerschema.AppServiceAuditLogExportJobResource) (*providerschema.AppServiceAuditLogExportJobResource, error) {
 	const timeout = 20 * time.Minute
@@ -309,10 +309,11 @@ func (a *AppServiceAuditLogExportJob) waitForFinalStatus(ctx context.Context, st
 			}
 			last = refreshed
 
-			// The spec has no enum for the status, so only the known pending values keep the wait open.
-			switch strings.ToLower(last.Status.ValueString()) {
-			case "", "queued", "in progress":
-			default:
+			// The spec has no enum for the status, so only the known final values end the wait.
+			// An unrecognized value is not proof that the export finished, so the wait stays open until the deadline.
+			status := strings.ToLower(last.Status.ValueString())
+			switch {
+			case status == "complete", status == "completed", status == "no log files in requested time range", strings.Contains(status, "fail"):
 				return last, nil
 			}
 			tflog.Info(ctx, "waiting for App Service audit log export job", map[string]interface{}{"status": last.Status.ValueString()})
