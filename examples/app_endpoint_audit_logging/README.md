@@ -97,7 +97,7 @@ Apply complete! Resources: 0 added, 1 changed, 0 destroyed.
 
 ## IMPORT
 
-### Disable audit logging on the App Endpoint
+### Remove the resource from the Terraform state file
 
 Command: `terraform state rm couchbase-capella_app_endpoint_audit_logging.new_app_endpoint_audit_logging`
 
