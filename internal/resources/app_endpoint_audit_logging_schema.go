@@ -3,8 +3,6 @@ package resources
 import (
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
@@ -23,12 +21,11 @@ func AppEndpointAuditLoggingSchema() schema.Schema {
 	capellaschema.AddAttr(attrs, "app_service_id", appEndpointAuditLoggingBuilder, requiredUUIDStringAttribute())
 	capellaschema.AddAttr(attrs, "app_endpoint_name", appEndpointAuditLoggingBuilder, stringAttribute([]string{required, requiresReplace}, validator.String(stringvalidator.LengthAtLeast(1))))
 
-	capellaschema.AddAttr(attrs, "audit_enabled", appEndpointAuditLoggingBuilder, boolAttribute(computed, optional, useStateForUnknown))
+	capellaschema.AddAttr(attrs, "audit_enabled", appEndpointAuditLoggingBuilder, boolAttribute(computed, optional))
 	capellaschema.AddAttr(attrs, "enabled_event_ids", appEndpointAuditLoggingBuilder, &schema.SetAttribute{
-		Computed:      true,
-		Optional:      true,
-		ElementType:   types.Int64Type,
-		PlanModifiers: []planmodifier.Set{setplanmodifier.UseStateForUnknown()},
+		Computed:    true,
+		Optional:    true,
+		ElementType: types.Int64Type,
 	})
 	capellaschema.AddAttr(attrs, "disabled_users", appEndpointAuditLoggingBuilder, disabledUserRoleSetAttribute())
 	capellaschema.AddAttr(attrs, "disabled_roles", appEndpointAuditLoggingBuilder, disabledUserRoleSetAttribute())
@@ -45,9 +42,8 @@ func disabledUserRoleSetAttribute() *schema.SetNestedAttribute {
 	capellaschema.AddAttr(attrs, "name", appEndpointAuditLoggingBuilder, stringAttribute([]string{required}, stringvalidator.LengthBetween(1, 256)), "DisabledUserRole")
 
 	return &schema.SetNestedAttribute{
-		Computed:      true,
-		Optional:      true,
-		NestedObject:  schema.NestedAttributeObject{Attributes: attrs},
-		PlanModifiers: []planmodifier.Set{setplanmodifier.UseStateForUnknown()},
+		Computed:     true,
+		Optional:     true,
+		NestedObject: schema.NestedAttributeObject{Attributes: attrs},
 	}
 }

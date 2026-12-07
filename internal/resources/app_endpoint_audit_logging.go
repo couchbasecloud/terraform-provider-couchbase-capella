@@ -157,6 +157,7 @@ func (a *AppEndpointAuditLogging) Read(ctx context.Context, req resource.ReadReq
 
 // Update gets the current audit logging configuration, merges the configured attributes into it and sends the result.
 // The PUT replaces the whole configuration, so the merge keeps the value of each unconfigured attribute.
+// An unconfigured attribute is unknown in the plan, so the state can take its value from Capella.
 func (a *AppEndpointAuditLogging) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
 	var plan, config providerschema.AppEndpointAuditLogging
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
@@ -165,11 +166,19 @@ func (a *AppEndpointAuditLogging) Update(ctx context.Context, req resource.Updat
 		return
 	}
 
-	body, err := a.get(ctx, plan.OrganizationId.ValueString(), plan.ProjectId.ValueString(), plan.ClusterId.ValueString(), plan.AppServiceId.ValueString(), plan.AppEndpointName.ValueString())
+	var (
+		organizationId  = plan.OrganizationId.ValueString()
+		projectId       = plan.ProjectId.ValueString()
+		clusterId       = plan.ClusterId.ValueString()
+		appServiceId    = plan.AppServiceId.ValueString()
+		appEndpointName = plan.AppEndpointName.ValueString()
+	)
+
+	body, err := a.get(ctx, organizationId, projectId, clusterId, appServiceId, appEndpointName)
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"Error Reading App Endpoint Audit Logging",
-			"Could not read audit logging configuration of App Endpoint "+plan.AppEndpointName.ValueString()+": "+api.ParseError(err),
+			"Could not read audit logging configuration of App Endpoint "+appEndpointName+": "+api.ParseError(err),
 		)
 		return
 	}
@@ -184,15 +193,14 @@ func (a *AppEndpointAuditLogging) Update(ctx context.Context, req resource.Updat
 		return
 	}
 
-	refreshedState, diags, err := a.refresh(ctx, plan.OrganizationId.ValueString(), plan.ProjectId.ValueString(), plan.ClusterId.ValueString(), plan.AppServiceId.ValueString(), plan.AppEndpointName.ValueString())
+	refreshedState, diags, err := a.refresh(ctx, organizationId, projectId, clusterId, appServiceId, appEndpointName)
 	if err != nil {
-		// The PUT succeeded, so save the plan as state. The next refresh reconciles it.
+		// The PUT succeeded, so save the request as state. The next refresh reconciles it.
 		resp.Diagnostics.AddWarning(
 			"Error Reading App Endpoint Audit Logging",
-			"Audit logging configuration of App Endpoint "+plan.AppEndpointName.ValueString()+" was set, but could not be read: "+api.ParseError(err),
+			"Audit logging configuration of App Endpoint "+appEndpointName+" was set, but could not be read: "+api.ParseError(err),
 		)
-		resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
-		return
+		refreshedState, diags = auditLogState(ctx, organizationId, projectId, clusterId, appServiceId, appEndpointName, body)
 	}
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
@@ -213,7 +221,7 @@ func (a *AppEndpointAuditLogging) Delete(ctx context.Context, req resource.Delet
 
 	auditEnabled := false
 	cfg := api.EndpointCfg{
-		Url:           a.auditLogURL(
+		Url: a.auditLogURL(
 			state.OrganizationId.ValueString(),
 			state.ProjectId.ValueString(),
 			state.ClusterId.ValueString(),
@@ -294,6 +302,12 @@ func (a *AppEndpointAuditLogging) refresh(ctx context.Context, organizationId, p
 		return nil, nil, err
 	}
 
+	state, diags := auditLogState(ctx, organizationId, projectId, clusterId, appServiceId, appEndpointName, auditLog)
+	return state, diags, nil
+}
+
+// auditLogState converts an audit logging configuration to Terraform state.
+func auditLogState(ctx context.Context, organizationId, projectId, clusterId, appServiceId, appEndpointName string, auditLog apigen.GetAppEndpointAuditLogResponse) (*providerschema.AppEndpointAuditLogging, diag.Diagnostics) {
 	var diags diag.Diagnostics
 	state := providerschema.AppEndpointAuditLogging{
 		OrganizationId:  types.StringValue(organizationId),
@@ -319,7 +333,7 @@ func (a *AppEndpointAuditLogging) refresh(ctx context.Context, organizationId, p
 	state.DisabledUsers = fromDisabledUserRoles(ctx, auditLog.DisabledUsers, &diags)
 	state.DisabledRoles = fromDisabledUserRoles(ctx, auditLog.DisabledRoles, &diags)
 
-	return &state, diags, nil
+	return &state, diags
 }
 
 // get gets the audit logging configuration of the App Endpoint.
