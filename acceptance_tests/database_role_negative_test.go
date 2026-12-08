@@ -35,6 +35,35 @@ func TestAccDatabaseRoleEmptyAccess(t *testing.T) {
 	})
 }
 
+// TestAccDatabaseRoleEmptyPrivileges covers the SizeAtLeast(1) validator on
+// access[*].privileges. The API would otherwise reject `privileges = []` with a 422.
+func TestAccDatabaseRoleEmptyPrivileges(t *testing.T) {
+	resourceName := randomStringWithPrefix("tf_acc_role_nopriv_")
+
+	accessHCL := fmt.Sprintf(`[
+    {
+      privileges = []
+      resources = {
+        buckets = [
+          {
+            name = %q
+          },
+        ]
+      }
+    },
+  ]`, globalBucketName)
+
+	resource.ParallelTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		Steps: []resource.TestStep{
+			{
+				Config:      testAccDatabaseRoleConfigAccess(resourceName, resourceName, "", accessHCL),
+				ExpectError: regexp.MustCompile(`(?s)privileges.*must contain at least 1`),
+			},
+		},
+	})
+}
+
 // TestAccDatabaseRoleMissingAccess covers access being Required.
 func TestAccDatabaseRoleMissingAccess(t *testing.T) {
 	resourceName := randomStringWithPrefix("tf_acc_role_missacc_")
@@ -216,37 +245,6 @@ func TestAccDatabaseRoleUnknownPrivilege(t *testing.T) {
 					accessCollectionLevel("notARealPrivilege")),
 				ExpectError: apiErrorPattern("Error creating database role",
 					"is not a valid privilege", "422"),
-			},
-		},
-	})
-}
-
-// TestAccDatabaseRoleEmptyPrivileges covers `privileges = []`. The privileges attribute
-// carries no SizeAtLeast validator, so an empty set is only rejected server-side.
-func TestAccDatabaseRoleEmptyPrivileges(t *testing.T) {
-	resourceName := randomStringWithPrefix("tf_acc_role_nopriv_")
-
-	accessHCL := fmt.Sprintf(`[
-    {
-      privileges = []
-      resources = {
-        buckets = [
-          {
-            name = %q
-          },
-        ]
-      }
-    },
-  ]`, globalBucketName)
-
-	resource.ParallelTest(t, resource.TestCase{
-		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
-		CheckDestroy:             testAccCheckDatabaseRoleDestroy,
-		Steps: []resource.TestStep{
-			{
-				Config: testAccDatabaseRoleConfigAccess(resourceName, resourceName, "", accessHCL),
-				ExpectError: apiErrorPattern("Error creating database role",
-					"Provided privileges list must not be empty", "422"),
 			},
 		},
 	})
