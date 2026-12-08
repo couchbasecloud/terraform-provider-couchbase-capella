@@ -71,7 +71,6 @@ resource "couchbase-capella_cluster" "new_cluster" {
 
 ### Optional
 
-- `compatibility_type` (String) The client API the cluster is reachable through, either `couchbase` or `mongo`. Defaults to `couchbase`. A `mongo` cluster is MongoDB compatible: it must be on AWS, run Couchbase Server 8.0.4 or later, and run only the data, index and query services, all three of which are required. Only available to organizations that have MongoDB compatibility enabled. Changing this forces a new cluster to be created.
 - `configuration_type` (String, Deprecated) - Multi-node databases are best for deployments that require high availability. If your app requires high performance and high availability, choose the Multi-node option. Single-node databases have resource limitations that make them a good choice for learning, prototyping, and non-production uses. They have limited availability. Single-node databases should contain only 1 node and 1 Service Group. Adding number of nodes or service groups > 1 is not allowed for such databases. By default the configurationType is multiNode.
  - **Valid Values**: `singleNode`, `multiNode`
  - **Default**: `multiNode`
@@ -87,7 +86,7 @@ resource "couchbase-capella_cluster" "new_cluster" {
 
 - `app_service_id` (String) The GUID4 ID of the appService.
 - `audit` (Attributes) Couchbase audit data. (see [below for nested schema](#nestedatt--audit))
-- `connection_string` (String) - ConnectionString specifies the Capella database endpoint for your client connection. For a MongoDB compatible cluster this is the MongoDB connection string, which is empty until the cluster can be connected to.
+- `connection_string` (String) - ConnectionString specifies the Capella database endpoint for your client connection.
 - `current_state` (String) - **Valid Values**: `draft`, `deploying`, `scaling`, `upgrading`, `rebalancing`, `peering`, `destroying`, `healthy`, `degraded`, `turnedOff`, `turningOff`, `turningOn`, `deploymentFailed`, `scaleFailed`, `upgradeFailed`, `rebalanceFailed`, `peeringFailed`, `destroyFailed`, `offline`, `turningOffFailed`, `turningOnFailed`
 - `deletion_protection` (Boolean) - Indicates whether deletion protection is enabled for the cluster. When enabled, the cluster cannot be deleted.
 - `etag` (String) Entity tag for the resource, used for caching and conditional requests.
