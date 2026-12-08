@@ -436,9 +436,9 @@ func TestAccDatabaseRoleNameRequiresReplace(t *testing.T) {
 	})
 }
 
-// TestAccDatabaseRoleDescriptionLifecycle covers description being set, changed and
-// dropped. description is Optional+Computed, so removing it from config leaves the last
-// known value in state rather than clearing it.
+// TestAccDatabaseRoleDescriptionLifecycle covers description being set, changed, dropped
+// and cleared. description is Optional+Computed, so removing it from config keeps the last
+// value; description = "" is how it is cleared (AV-142505).
 func TestAccDatabaseRoleDescriptionLifecycle(t *testing.T) {
 	resourceName := randomStringWithPrefix("tf_acc_db_role_desc_")
 	resourceReference := "couchbase-capella_database_role." + resourceName
@@ -465,8 +465,20 @@ func TestAccDatabaseRoleDescriptionLifecycle(t *testing.T) {
 				Config: testAccDatabaseRoleConfigAccess(resourceName, resourceName, "", accessCollectionLevel("dataRead")),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					testAccExistsDatabaseRoleResource(t, resourceReference),
-					resource.TestCheckResourceAttrSet(resourceReference, "description"),
+					resource.TestCheckResourceAttr(resourceReference, "description", "second description"),
 				),
+			},
+			{
+				Config: testAccDatabaseRoleConfigExplicitDescription(resourceName, "", accessCollectionLevel("dataRead")),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					testAccExistsDatabaseRoleResource(t, resourceReference),
+					resource.TestCheckResourceAttr(resourceReference, "description", ""),
+					resource.TestCheckResourceAttr(resourceReference, "access.#", "1"),
+				),
+			},
+			{
+				Config:   testAccDatabaseRoleConfigExplicitDescription(resourceName, "", accessCollectionLevel("dataRead")),
+				PlanOnly: true,
 			},
 		},
 	})
@@ -515,6 +527,23 @@ resource "couchbase-capella_database_role" %[2]q {
   access = %[8]s
 }
 `, globalProviderBlock, resourceName, globalOrgId, globalProjectId, globalClusterId, roleName, descBlock, accessHCL)
+}
+
+// testAccDatabaseRoleConfigExplicitDescription always writes the description attribute,
+// even when empty, unlike testAccDatabaseRoleConfigAccess which omits it.
+func testAccDatabaseRoleConfigExplicitDescription(resourceName, description, accessHCL string) string {
+	return fmt.Sprintf(`
+%[1]s
+
+resource "couchbase-capella_database_role" %[2]q {
+  organization_id = %[3]q
+  project_id      = %[4]q
+  cluster_id      = %[5]q
+  name            = %[2]q
+  description     = %[6]q
+  access          = %[7]s
+}
+`, globalProviderBlock, resourceName, globalOrgId, globalProjectId, globalClusterId, description, accessHCL)
 }
 
 // accessCollectionLevel grants privilege at bucket -> scope -> collection, the deepest

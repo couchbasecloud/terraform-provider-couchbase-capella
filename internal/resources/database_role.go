@@ -187,8 +187,8 @@ func (r *DatabaseRole) Update(ctx context.Context, req resource.UpdateRequest, r
 	updateRequest := api.UpdateDatabaseRoleRequest{
 		Access: createAccessFromSlice(plan.Access),
 	}
-	if !plan.Description.IsNull() && !plan.Description.IsUnknown() {
-		updateRequest.Description = plan.Description.ValueString()
+	if !plan.Description.IsUnknown() {
+		updateRequest.Description = plan.Description.ValueStringPointer()
 	}
 
 	url := fmt.Sprintf("%s/v4/organizations/%s/projects/%s/clusters/%s/roles/%s", r.HostURL, organizationId, projectId, clusterId, roleId)
