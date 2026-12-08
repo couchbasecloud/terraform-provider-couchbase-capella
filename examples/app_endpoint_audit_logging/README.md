@@ -2,7 +2,7 @@
 
 This example shows how to manage the audit logging configuration of a Capella App Endpoint.
 
-The resource uses the organization ID, project ID, cluster ID, App Service ID and App Endpoint name. When you create or update the resource, Terraform sets the audit logging configuration of the App Endpoint. There is no delete API. When you destroy the resource, Terraform removes it from the state file only, and the configuration in Capella stays in its last state.
+The resource uses the organization ID, project ID, cluster ID, App Service ID and App Endpoint name. When you create or update the resource, Terraform sets the audit logging configuration of the App Endpoint. There is no delete API. When you destroy the resource, Terraform disables audit logging on the App Endpoint.
 
 To run, configure your Couchbase Capella provider as described in the README in the root of this project.
 
@@ -13,7 +13,7 @@ In this example, we are going to do the following.
 1. CREATE: Set the audit logging configuration of the App Endpoint as stated in the `create_app_endpoint_audit_logging.tf` file.
 2. UPDATE: Change the enabled event IDs and the disabled users.
 3. IMPORT: Import the App Endpoint audit logging configuration into Terraform.
-4. DELETE: Remove the resource from the Terraform state file.
+4. DELETE: Disable audit logging on the App Endpoint.
 
 A change to an ID attribute replaces the resource. A change to `audit_enabled`, `enabled_event_ids`, `disabled_users` or `disabled_roles` updates the resource in place.
 
@@ -120,11 +120,11 @@ The import ID is a comma-separated string of the App Endpoint name, App Service 
 
 ## DESTROY
 
-### Remove the resource from the Terraform state file
+### Disable audit logging on the App Endpoint
 
 Command: `terraform destroy`
 
-This command makes no change in Capella. Terraform can refresh the state before destroy, which reads the configuration, but the delete step only removes the resource from the state file. The audit logging configuration in Capella stays in its last state.
+This command disables audit logging on the App Endpoint. The other audit logging settings go back to their default values.
 
 Sample Output:
 ```
