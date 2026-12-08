@@ -33,7 +33,10 @@ func AppServiceAuditLogExportJobSchema() schema.Schema {
 	capellaschema.AddAttr(attrs, "audit", appServiceAuditLogExportJobBuilder, computedAuditAttribute())
 
 	return schema.Schema{
-		MarkdownDescription: "This resource allows you to export the audit logs of an App Service for a specific time period. The export job runs asynchronously, so `status`, `download_id` and `download_expires` get their final values on a later refresh. The export job cannot be updated or deleted. Destroying the resource only removes it from the Terraform state.",
-		Attributes:          attrs,
+		MarkdownDescription: "This resource allows you to export the audit logs of an App Service for a specific time period. The export job cannot be updated or deleted. Destroying the resource only removes it from the Terraform state.\n\n" +
+			"`terraform apply` waits up to 20 minutes for the export job to reach a final status, and fails when the job fails. " +
+			"If the wait times out, the apply shows a warning and the job continues; run `terraform apply --refresh-only` to update the state. " +
+			"The known `status` values are `queued` and `in progress` while the job runs, and `complete`, `failed` and `No Log Files In Requested Time Range` when the job is final.",
+		Attributes: attrs,
 	}
 }

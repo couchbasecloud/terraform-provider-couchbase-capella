@@ -3,12 +3,15 @@
 page_title: "couchbase-capella_app_service_audit_log_export_job Resource - terraform-provider-couchbase-capella"
 subcategory: ""
 description: |-
-  This resource allows you to export the audit logs of an App Service for a specific time period. The export job runs asynchronously, so status, download_id and download_expires get their final values on a later refresh. The export job cannot be updated or deleted. Destroying the resource only removes it from the Terraform state.
+  This resource allows you to export the audit logs of an App Service for a specific time period. The export job cannot be updated or deleted. Destroying the resource only removes it from the Terraform state.
+  terraform apply waits up to 20 minutes for the export job to reach a final status, and fails when the job fails. If the wait times out, the apply shows a warning and the job continues; run terraform apply --refresh-only to update the state. The known status values are queued and in progress while the job runs, and complete, failed and No Log Files In Requested Time Range when the job is final.
 ---
 
 # couchbase-capella_app_service_audit_log_export_job (Resource)
 
-This resource allows you to export the audit logs of an App Service for a specific time period. The export job runs asynchronously, so `status`, `download_id` and `download_expires` get their final values on a later refresh. The export job cannot be updated or deleted. Destroying the resource only removes it from the Terraform state.
+This resource allows you to export the audit logs of an App Service for a specific time period. The export job cannot be updated or deleted. Destroying the resource only removes it from the Terraform state.
+
+`terraform apply` waits up to 20 minutes for the export job to reach a final status, and fails when the job fails. If the wait times out, the apply shows a warning and the job continues; run `terraform apply --refresh-only` to update the state. The known `status` values are `queued` and `in progress` while the job runs, and `complete`, `failed` and `No Log Files In Requested Time Range` when the job is final.
 
 ## Example Usage
 
