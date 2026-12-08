@@ -23,12 +23,13 @@ func AppEndpointAuditLoggingSchema() schema.Schema {
 
 	capellaschema.AddAttr(attrs, "audit_enabled", appEndpointAuditLoggingBuilder, boolAttribute(computed, optional))
 	// The OpenAPI spec has no description for enabled_event_ids.
-	capellaschema.AddAttr(attrs, "enabled_event_ids", appEndpointAuditLoggingBuilder, &schema.SetAttribute{
-		Computed:            true,
-		Optional:            true,
-		ElementType:         types.Int64Type,
-		MarkdownDescription: "The IDs of the audit events to log for the App Endpoint. Use the `couchbase-capella_app_endpoint_audit_log_event_ids` data source to find the valid IDs.",
-	})
+	enabledEventIds := &schema.SetAttribute{
+		Computed:    true,
+		Optional:    true,
+		ElementType: types.Int64Type,
+	}
+	enabledEventIds.MarkdownDescription = "The IDs of the audit events to log for the App Endpoint. Use the `couchbase-capella_app_endpoint_audit_log_event_ids` data source to find the valid IDs."
+	capellaschema.AddAttr(attrs, "enabled_event_ids", appEndpointAuditLoggingBuilder, enabledEventIds)
 	capellaschema.AddAttr(attrs, "disabled_users", appEndpointAuditLoggingBuilder, disabledUserRoleSetAttribute())
 	capellaschema.AddAttr(attrs, "disabled_roles", appEndpointAuditLoggingBuilder, disabledUserRoleSetAttribute())
 
