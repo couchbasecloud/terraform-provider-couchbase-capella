@@ -7,8 +7,9 @@ To run, configure your Couchbase Capella provider as described in README in the 
 ## Restrictions
 
 - MongoDB compatibility must be enabled for your organization. Otherwise the API rejects `compatibility_type`.
+- The organization must be on a paid plan. Trial organizations can't create MongoDB compatible clusters.
 - The cluster must be on AWS.
-- The cluster must run Couchbase Server 8.0.4 or later.
+- The cluster must run Couchbase Server 8.0.5 or later.
 - The cluster can only run the `data`, `index` and `query` services, and must run all three across its service groups.
 - `compatibility_type` can't be changed on an existing cluster. Changing it forces a new cluster to be created.
 

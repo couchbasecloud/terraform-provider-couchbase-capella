@@ -11,7 +11,7 @@ cluster = {
   cidr              = "192.168.0.0/20"
   node_count        = 3
   availability_zone = "multi"
-  # MongoDB compatible clusters need Couchbase Server 8.0.4 or later.
+  # MongoDB compatible clusters need Couchbase Server 8.0.5 or later.
   server_version = "8.0"
 }
 
