@@ -118,37 +118,33 @@ func setupAppEndpointTestEnvironment(ctx context.Context, client *api.Client) er
 }
 
 func cleanupAppEndpointTestEnvironment(ctx context.Context, client *api.Client) error {
+	var b bestEffort
+
 	if appEndpointCreated {
-		if err := deleteAppEndpointFixtureEndpoint(ctx, client, globalProjectId, appEndpointClusterId, appEndpointAppServiceId, appEndpointCommonEndpointName); err != nil {
-			return err
-		}
+		b.try("app endpoint fixture endpoint", func() error {
+			return deleteAppEndpointFixtureEndpoint(ctx, client, globalProjectId, appEndpointClusterId, appEndpointAppServiceId, appEndpointCommonEndpointName)
+		})
 	}
 
 	if appEndpointBucketCreated {
-		if err := deleteAppEndpointFixtureBucket(ctx, client, globalProjectId, appEndpointClusterId, appEndpointBucketName); err != nil {
-			return err
-		}
+		b.try("app endpoint fixture bucket", func() error {
+			return deleteAppEndpointFixtureBucket(ctx, client, globalProjectId, appEndpointClusterId, appEndpointBucketName)
+		})
 	}
 
 	if appEndpointAppServiceCreated {
-		if err := destroyAppEndpointTestAppService(ctx, client); err != nil {
-			return err
-		}
-		if err := waitForAppEndpointTestAppService(ctx, client, true); err != nil {
-			return err
+		if b.try("app endpoint app service", func() error { return destroyAppEndpointTestAppService(ctx, client) }) {
+			b.try("wait app endpoint app service destroyed", func() error { return waitForAppEndpointTestAppService(ctx, client, true) })
 		}
 	}
 
 	if appEndpointClusterCreated {
-		if err := destroyAppEndpointTestCluster(ctx, client); err != nil {
-			return err
-		}
-		if err := waitForAppEndpointTestCluster(ctx, client, true); err != nil {
-			return err
+		if b.try("app endpoint cluster", func() error { return destroyAppEndpointTestCluster(ctx, client) }) {
+			b.try("wait app endpoint cluster destroyed", func() error { return waitForAppEndpointTestCluster(ctx, client, true) })
 		}
 	}
 
-	return nil
+	return b.err()
 }
 
 func createAppEndpointTestCluster(ctx context.Context, client *api.Client) (string, error) {

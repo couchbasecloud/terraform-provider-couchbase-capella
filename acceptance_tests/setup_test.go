@@ -156,19 +156,10 @@ func setup(ctx context.Context, client *api.Client) error {
 	return nil
 }
 
-// cleanup tears down the shared fixtures. It is best effort: a failed step is
-// logged and the remaining steps still run, so one stuck resource does not leak
-// everything after it (AV-154699). A wait only runs when its delete succeeded.
+// cleanup tears down the shared fixtures. It is best effort; see bestEffort.
 func cleanup(ctx context.Context, client *api.Client) error {
-	var errs []error
-	try := func(step string, fn func() error) bool {
-		if err := fn(); err != nil {
-			log.Printf("cleanup: %s: %v", step, err)
-			errs = append(errs, fmt.Errorf("%s: %w", step, err))
-			return false
-		}
-		return true
-	}
+	var b bestEffort
+	try := b.try
 
 	try("app endpoint test environment", func() error { return cleanupAppEndpointTestEnvironment(ctx, client) })
 
@@ -211,5 +202,5 @@ func cleanup(ctx context.Context, client *api.Client) error {
 		try("project", func() error { return destroyProject(ctx, client) })
 	}
 
-	return errors.Join(errs...)
+	return b.err()
 }
