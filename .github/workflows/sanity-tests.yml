@@ -25,9 +25,10 @@ jobs:
   sanity:
     name: P0 Sanity Suite
     runs-on: ubuntu-latest
-    # 200 for the suite plus room for both sweeps, so the final sweep still runs
-    # when the suite uses its whole budget.
-    timeout-minutes: 240
+    # Setup (~10) + pre-sweep (40) + suite (200) + final sweep (40). The job
+    # deadline is hard, and always() cannot extend it, so it must cover every
+    # step's limit or the final sweep can be cut short.
+    timeout-minutes: 290
 
     env:
       TF_VAR_auth_token: ${{ secrets.CAPELLA_AUTH_TOKEN }}
@@ -52,10 +53,12 @@ jobs:
           terraform_version: 1.14.9
           terraform_wrapper: false
       # Runs of this PR are serialized, so anything carrying this PR's tag now
-      # was left by an earlier run that was cancelled or timed out.
+      # was left by an earlier run that was cancelled or timed out. A leftover
+      # that cannot be deleted is logged but does not block the suite.
       - name: Sweep leftovers from earlier runs of this PR
         if: github.event_name == 'pull_request'
-        timeout-minutes: 25
+        continue-on-error: true
+        timeout-minutes: 40
         env:
           TF_ACC_SWEEP_PATTERN: _pr${{ github.event.pull_request.number }}_r[0-9]+(_|$)
         run: go test -count=1 -v ./acceptance_tests/ -run '^$'
@@ -66,7 +69,7 @@ jobs:
       # times out. always() runs this step in those cases too.
       - name: Sweep this run's leftovers
         if: always()
-        timeout-minutes: 25
+        timeout-minutes: 40
         env:
           TF_ACC_SWEEP_PATTERN: _${{ env.TF_ACC_RUN_TAG }}(_|$)
         run: go test -count=1 -v ./acceptance_tests/ -run '^$'
