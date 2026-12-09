@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -30,10 +31,15 @@ func randomString() string {
 	return string(result)
 }
 
+// runTaggedNameWords picks out the prefixes whose names can end up on a cluster
+// or app service. Matching anywhere in the prefix also tags some labels of
+// negative tests, which is harmless.
+var runTaggedNameWords = []string{"cluster", "app_svc", "app_service", "appservice"}
+
 // randomStringWithPrefix also carries runTag for cluster and app service names,
 // so a sweep can find the ones a cancelled CI run left behind.
 func randomStringWithPrefix(prefix string) string {
-	if runTag != "" && (strings.HasPrefix(prefix, "tf_acc_cluster_") || strings.HasPrefix(prefix, "tf_acc_app_service")) {
+	if runTag != "" && slices.ContainsFunc(runTaggedNameWords, func(w string) bool { return strings.Contains(prefix, w) }) {
 		return prefix + runTag + "_" + randomString()
 	}
 	return prefix + randomString()
