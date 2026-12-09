@@ -70,8 +70,8 @@ func ensureAppEndpointTestEnvironment(t *testing.T) {
 
 func setupAppEndpointTestEnvironment(ctx context.Context, client *api.Client) error {
 	suffix := time.Now().UTC().Format("20060102150405")
-	appEndpointClusterName = "tf_acc_app_endpoint_cluster_" + suffix
-	appEndpointAppServiceName = "tf_acc_app_endpoint_app_service_" + suffix
+	appEndpointClusterName = withRunTag("tf_acc_app_endpoint_cluster_" + suffix)
+	appEndpointAppServiceName = withRunTag("tf_acc_app_endpoint_app_service_" + suffix)
 
 	clusterID, err := createAppEndpointTestCluster(ctx, client)
 	if err != nil {

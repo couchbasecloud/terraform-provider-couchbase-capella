@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/api"
@@ -29,7 +30,12 @@ func randomString() string {
 	return string(result)
 }
 
+// randomStringWithPrefix also carries runTag for cluster and app service names,
+// so a sweep can find the ones a cancelled CI run left behind.
 func randomStringWithPrefix(prefix string) string {
+	if runTag != "" && (strings.HasPrefix(prefix, "tf_acc_cluster_") || strings.HasPrefix(prefix, "tf_acc_app_service")) {
+		return prefix + runTag + "_" + randomString()
+	}
 	return prefix + randomString()
 }
 

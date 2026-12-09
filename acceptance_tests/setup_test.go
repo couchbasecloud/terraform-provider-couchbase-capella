@@ -20,6 +20,16 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 
+	// TF_ACC_SWEEP_PATTERN switches the binary to sweep mode: delete matching
+	// leftovers in TF_VAR_project_id and exit without provisioning or testing.
+	if pattern := os.Getenv("TF_ACC_SWEEP_PATTERN"); pattern != "" {
+		if err := sweep(context.Background(), api.NewClient(timeout), pattern); err != nil {
+			log.Print(err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+
 	// The server_version default is injected from globalServerVersion so HCL that
 	// references var.server_version resolves to the same version the API-created
 	// fixture clusters use. Terraform also reads TF_VAR_server_version directly
