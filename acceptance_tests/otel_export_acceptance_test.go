@@ -43,7 +43,7 @@ func TestAccOtelMetricsExportResource(t *testing.T) {
 
 	resource.ParallelTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
-		CheckDestroy:             testAccCheckOtelMetricsExportDestroy(t),
+		CheckDestroy:             testAccCheckOtelExportDestroy(t, "couchbase-capella_otel_metrics_export"),
 		Steps: []resource.TestStep{
 			{
 				Config: testAccOtelMetricsExportConfig(name, name, key, "enabled = false\n  tags = { env = \"acc\" }"),
@@ -105,7 +105,7 @@ func TestAccOtelMetricsExportResourceDefaults(t *testing.T) {
 
 	resource.ParallelTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
-		CheckDestroy:             testAccCheckOtelMetricsExportDestroy(t),
+		CheckDestroy:             testAccCheckOtelExportDestroy(t, "couchbase-capella_otel_metrics_export"),
 		Steps: []resource.TestStep{
 			{
 				Config: testAccOtelMetricsExportConfig(name, name, key, ""),
@@ -124,14 +124,14 @@ func TestAccOtelMetricsExportResourceDefaults(t *testing.T) {
 	})
 }
 
-// testAccCheckOtelMetricsExportDestroy checks that every export in the state is gone from
-// Capella. Only a not-found response counts as deleted; any other error fails the check.
-func testAccCheckOtelMetricsExportDestroy(t *testing.T) resource.TestCheckFunc {
+// testAccCheckOtelExportDestroy checks that every export of resourceType in the state is gone
+// from Capella. Only a not-found response counts as deleted; any other error fails the check.
+func testAccCheckOtelExportDestroy(t *testing.T, resourceType string) resource.TestCheckFunc {
 	return func(s *terraform.State) error {
 		data := newTestClient(t)
 
 		for _, rs := range s.RootModule().Resources {
-			if rs.Type != "couchbase-capella_otel_metrics_export" {
+			if rs.Type != resourceType {
 				continue
 			}
 
@@ -141,10 +141,10 @@ func testAccCheckOtelMetricsExportDestroy(t *testing.T) resource.TestCheckFunc {
 
 			_, err := data.ClientV1.ExecuteWithRetry(context.Background(), cfg, nil, data.Token, nil)
 			if err == nil {
-				return fmt.Errorf("OpenTelemetry metrics export %s still exists after destroy", rs.Primary.ID)
+				return fmt.Errorf("OpenTelemetry export %s still exists after destroy", rs.Primary.ID)
 			}
 			if notFound, _ := api.CheckResourceNotFoundError(err); !notFound {
-				return fmt.Errorf("failed to check OpenTelemetry metrics export %s was deleted: %w", rs.Primary.ID, err)
+				return fmt.Errorf("failed to check OpenTelemetry export %s was deleted: %w", rs.Primary.ID, err)
 			}
 		}
 
@@ -190,4 +190,101 @@ data "couchbase-capella_otel_export_integrations" "%[2]s" {
   depends_on = [couchbase-capella_otel_metrics_export.%[2]s]
 }
 `, globalProviderBlock, label, name, globalOrgId, globalProjectId, globalClusterId, key, extra)
+}
+
+// TestAccOtelLogsExportResource creates a logs export, reads it through the single data source,
+// changes its redaction policy and log sources, imports it and deletes it.
+func TestAccOtelLogsExportResource(t *testing.T) {
+	key := otelDatadogKey(t)
+
+	name := randomStringWithPrefix("tf_acc_otel_logs_")
+	res := "couchbase-capella_otel_logs_export." + name
+	single := "data.couchbase-capella_otel_export_integration." + name
+
+	resource.ParallelTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		CheckDestroy:             testAccCheckOtelExportDestroy(t, "couchbase-capella_otel_logs_export"),
+		Steps: []resource.TestStep{
+			{
+				Config: testAccOtelLogsExportConfig(name, key, `["query", "audit"]`, true, "enabled = false\n  tags = { env = \"acc\" }"),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttrSet(res, "id"),
+					resource.TestCheckResourceAttr(res, "enabled", "false"),
+					resource.TestCheckResourceAttr(res, "targets.0.cluster_id", globalClusterId),
+					resource.TestCheckResourceAttr(res, "targets.0.log_sources.#", "2"),
+					resource.TestCheckResourceAttr(res, "redaction.policy.redact_query_text", "true"),
+					resource.TestCheckResourceAttr(res, "redaction.policy.redact_document_keys", "true"),
+					resource.TestCheckResourceAttr(res, "redaction.policy.redact_user_names", "true"),
+					resource.TestCheckResourceAttr(res, "tags.env", "acc"),
+					resource.TestCheckResourceAttrSet(res, "connection_status"),
+
+					resource.TestCheckResourceAttr(single, "signal", "logs"),
+					resource.TestCheckResourceAttr(single, "redaction.policy.redact_user_names", "true"),
+				),
+			},
+			{
+				// A flag turned off must be stored as false, not dropped.
+				Config: testAccOtelLogsExportConfig(name, key, `["query", "audit", "http"]`, false, "enabled = true"),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(res, "enabled", "true"),
+					resource.TestCheckResourceAttr(res, "targets.0.log_sources.#", "3"),
+					resource.TestCheckResourceAttr(res, "redaction.policy.redact_query_text", "false"),
+					resource.TestCheckResourceAttr(res, "redaction.policy.redact_user_names", "true"),
+					resource.TestCheckNoResourceAttr(res, "tags"),
+					resource.TestCheckResourceAttr(single, "redaction.policy.redact_query_text", "false"),
+				),
+			},
+			{
+				ResourceName:      res,
+				ImportState:       true,
+				ImportStateVerify: true,
+				ImportStateIdFunc: func(s *terraform.State) (string, error) {
+					rs, ok := s.RootModule().Resources[res]
+					if !ok {
+						return "", fmt.Errorf("resource %s not found in state", res)
+					}
+
+					return fmt.Sprintf("id=%s,organization_id=%s,project_id=%s",
+						rs.Primary.Attributes["id"], globalOrgId, globalProjectId), nil
+				},
+				// The API never returns the secret.
+				ImportStateVerifyIgnore: []string{"destination.credential.secret"},
+			},
+		},
+	})
+}
+
+func testAccOtelLogsExportConfig(name, key, logSources string, redactQueryText bool, extra string) string {
+	return fmt.Sprintf(`
+%[1]s
+
+resource "couchbase-capella_otel_logs_export" "%[2]s" {
+  organization_id = %[3]q
+  project_id      = %[4]q
+  name            = %[2]q
+  kind            = "datadog"
+
+  destination = {
+    endpoint   = "https://otlp.datadoghq.com/v1/logs"
+    credential = { secret = %[6]q }
+  }
+
+  targets = [{ cluster_id = %[5]q, log_sources = %[7]s }]
+
+  redaction = {
+    policy = {
+      redact_query_text    = %[8]t
+      redact_document_keys = true
+      redact_user_names    = true
+    }
+  }
+  %[9]s
+}
+
+data "couchbase-capella_otel_export_integration" "%[2]s" {
+  organization_id = %[3]q
+  project_id      = %[4]q
+  id              = couchbase-capella_otel_logs_export.%[2]s.id
+}
+`, globalProviderBlock, name, globalOrgId, globalProjectId, globalClusterId, key, logSources, redactQueryText, extra)
 }
