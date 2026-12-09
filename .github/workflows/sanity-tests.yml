@@ -10,8 +10,12 @@ on:
     branches:
       - main
 
+# Every run shares the CAPELLA_PROJECT_ID project and fixed fixture names, so
+# runs are serialized across all PRs: two at once could adopt and delete each
+# other's clusters. GitHub keeps one pending run per group; a newer one
+# replaces it, and the replaced run needs a re-run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-shared-project
   cancel-in-progress: false
 
 permissions:
