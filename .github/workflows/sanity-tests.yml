@@ -10,12 +10,12 @@ on:
     branches:
       - main
 
-# Every run shares the CAPELLA_PROJECT_ID project and fixed fixture names, so
-# runs are serialized across all PRs: two at once could adopt and delete each
-# other's clusters. GitHub keeps one pending run per group; a newer one
-# replaces it, and the replaced run needs a re-run.
+# Runs of one PR are serialized; runs of different PRs go in parallel. They all
+# share the CAPELLA_PROJECT_ID project, so every cluster and app service a run
+# creates carries TF_ACC_RUN_TAG in its name, and the sweeps below only ever
+# delete names carrying this PR's tag.
 concurrency:
-  group: ${{ github.workflow }}-shared-project
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -25,7 +25,9 @@ jobs:
   sanity:
     name: P0 Sanity Suite
     runs-on: ubuntu-latest
-    timeout-minutes: 200
+    # 200 for the suite plus room for both sweeps, so the final sweep still runs
+    # when the suite uses its whole budget.
+    timeout-minutes: 240
 
     env:
       TF_VAR_auth_token: ${{ secrets.CAPELLA_AUTH_TOKEN }}
@@ -33,6 +35,7 @@ jobs:
       TF_VAR_host: ${{ secrets.CAPELLA_HOST }}
       TF_VAR_project_id: ${{ secrets.CAPELLA_PROJECT_ID }}
       CAPELLA_OPENAPI_SPEC_PATH: ${{ github.workspace }}/openapi.generated.yaml
+      TF_ACC_RUN_TAG: pr${{ github.event.pull_request.number || 'manual' }}_r${{ github.run_id }}
 
     steps:
       - name: Check out code
@@ -48,5 +51,22 @@ jobs:
         with:
           terraform_version: 1.14.9
           terraform_wrapper: false
+      # Runs of this PR are serialized, so anything carrying this PR's tag now
+      # was left by an earlier run that was cancelled or timed out.
+      - name: Sweep leftovers from earlier runs of this PR
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 25
+        env:
+          TF_ACC_SWEEP_PATTERN: _pr${{ github.event.pull_request.number }}_r[0-9]+(_|$)
+        run: go test -count=1 -v ./acceptance_tests/ -run '^$'
       - name: Run sanity tests
+        timeout-minutes: 200
         run: make testacc-sanity
+      # TestMain cleans up after itself, but not when the run is cancelled or
+      # times out. always() runs this step in those cases too.
+      - name: Sweep this run's leftovers
+        if: always()
+        timeout-minutes: 25
+        env:
+          TF_ACC_SWEEP_PATTERN: _${{ env.TF_ACC_RUN_TAG }}(_|$)
+        run: go test -count=1 -v ./acceptance_tests/ -run '^$'
