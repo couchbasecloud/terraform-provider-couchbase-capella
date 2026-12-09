@@ -58,6 +58,7 @@ func addOtelExportIntegrationAttrs(attrs map[string]schema.Attribute) {
 	capellaschema.AddAttr(attrs, "targets", otelExportIntegrationBuilder, computedOtelExportTargets())
 	capellaschema.AddAttr(attrs, "tags", otelExportIntegrationBuilder, computedStringMap())
 	capellaschema.AddAttr(attrs, "metrics", otelExportIntegrationBuilder, computedOtelExportMetrics())
+	capellaschema.AddAttr(attrs, "redaction", otelExportIntegrationBuilder, computedOtelExportRedaction())
 	capellaschema.AddAttr(attrs, "metrics_as_of", otelExportIntegrationBuilder, computedString())
 	capellaschema.AddAttr(attrs, "enabled", otelExportIntegrationBuilder, computedBool())
 	capellaschema.AddAttr(attrs, "connection_status", otelExportIntegrationBuilder, computedString())
@@ -105,6 +106,24 @@ func computedOtelExportMetrics() *schema.ListNestedAttribute {
 	return &schema.ListNestedAttribute{
 		Computed:     true,
 		NestedObject: schema.NestedAttributeObject{Attributes: metricAttrs},
+	}
+}
+
+func computedOtelExportRedaction() *schema.SingleNestedAttribute {
+	policyAttrs := make(map[string]schema.Attribute)
+	capellaschema.AddAttr(policyAttrs, "redact_query_text", otelExportIntegrationBuilder, computedBool(), "RedactionPolicy")
+	capellaschema.AddAttr(policyAttrs, "redact_document_keys", otelExportIntegrationBuilder, computedBool(), "RedactionPolicy")
+	capellaschema.AddAttr(policyAttrs, "redact_user_names", otelExportIntegrationBuilder, computedBool(), "RedactionPolicy")
+
+	redactionAttrs := make(map[string]schema.Attribute)
+	capellaschema.AddAttr(redactionAttrs, "policy", otelExportIntegrationBuilder, &schema.SingleNestedAttribute{
+		Computed:   true,
+		Attributes: policyAttrs,
+	}, "Redaction")
+
+	return &schema.SingleNestedAttribute{
+		Computed:   true,
+		Attributes: redactionAttrs,
 	}
 }
 
