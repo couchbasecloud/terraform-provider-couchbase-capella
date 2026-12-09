@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -37,8 +38,9 @@ func withRunTag(name string) string {
 // sweep deletes the app services and clusters in globalProjectId whose names
 // start with tf_acc_ and match pattern. It is for runs that were cancelled or
 // timed out before TestMain's cleanup ran. App services go first because
-// Capella will not delete a cluster that still has one. Cluster deletes are not
-// waited for: Capella finishes them on its own.
+// Capella will not delete a cluster that still has one. It waits for the
+// clusters to be gone, so a run that sweeps before provisioning does not start
+// while they still hold the tenant's quota.
 func sweep(ctx context.Context, client *api.Client, pattern string) error {
 	if globalProjectId == "" {
 		return errors.New("sweep: TF_VAR_project_id must be set")
@@ -71,42 +73,83 @@ func sweep(ctx context.Context, client *api.Client, pattern string) error {
 
 	appServices, err := listAppServices()
 	b.try("list app services", func() error { return err })
+	deletingApps := map[string]bool{}
 	for _, a := range appServices {
-		b.try("delete app service "+a.Name, func() error {
-			url := fmt.Sprintf("%s/v4/organizations/%s/projects/%s/clusters/%s/appservices/%s",
-				globalHost, globalOrgId, globalProjectId, a.ClusterId, a.Id)
-			return ignoreNotFound(deleteResource(ctx, client, url))
-		})
+		url := fmt.Sprintf("%s/v4/organizations/%s/projects/%s/clusters/%s/appservices/%s",
+			globalHost, globalOrgId, globalProjectId, a.ClusterId, a.Id)
+		if b.try("delete app service "+a.Name, func() error { return deleteResource(ctx, client, url) }) {
+			deletingApps[a.Id.String()] = true
+		}
 	}
-	if len(appServices) > 0 {
+	if len(deletingApps) > 0 {
 		b.try("wait app services deleted", func() error {
-			return pollUntil(ctx, 20*time.Minute, func() (bool, error) {
+			return pollUntil(ctx, 15*time.Minute, func() (bool, error) {
 				left, err := listAppServices()
-				return len(left) == 0, err
+				return !slices.ContainsFunc(left, func(a appservice.GetAppServiceResponse) bool { return deletingApps[a.Id.String()] }), err
 			})
 		})
 	}
 
 	clustersURL := fmt.Sprintf("%s/v4/organizations/%s/projects/%s/clusters", globalHost, globalOrgId, globalProjectId)
-	cfg := api.EndpointCfg{Url: clustersURL, Method: http.MethodGet, SuccessStatus: http.StatusOK}
-	clusters, err := api.GetPaginated[[]clusterapi.GetClusterResponse](ctx, client, globalToken, cfg, api.SortById)
+	listClusters := func() ([]clusterapi.GetClusterResponse, error) {
+		cfg := api.EndpointCfg{Url: clustersURL, Method: http.MethodGet, SuccessStatus: http.StatusOK}
+		all, err := api.GetPaginated[[]clusterapi.GetClusterResponse](ctx, client, globalToken, cfg, api.SortById)
+		if err != nil {
+			return nil, err
+		}
+		var mine []clusterapi.GetClusterResponse
+		for _, c := range all {
+			if matches(c.Name) {
+				mine = append(mine, c)
+			}
+		}
+		return mine, nil
+	}
+
+	clusters, err := listClusters()
 	b.try("list clusters", func() error { return err })
+	// Only clusters that are going away are waited for: one whose delete was
+	// refused would hold the wait for its whole limit.
+	deletingClusters := map[string]bool{}
 	for _, c := range clusters {
-		if !matches(c.Name) {
+		if c.CurrentState == clusterapi.Destroying {
+			deletingClusters[c.Id.String()] = true
 			continue
 		}
-		b.try("delete cluster "+c.Name, func() error {
-			return ignoreNotFound(deleteResource(ctx, client, clustersURL+"/"+c.Id.String()))
+		url := clustersURL + "/" + c.Id.String()
+		// A killed run skips the t.Cleanup that turns protection off, and Capella
+		// rejects deleting a protected cluster. A failure here is only logged: the
+		// delete below reports whatever actually blocks it.
+		if err := unprotectCluster(ctx, client, url); err != nil {
+			log.Printf("sweep: turn off deletion protection on %s: %v", c.Name, err)
+		}
+		if b.try("delete cluster "+c.Name, func() error { return deleteResource(ctx, client, url) }) {
+			deletingClusters[c.Id.String()] = true
+		}
+	}
+	if len(deletingClusters) > 0 {
+		b.try("wait clusters deleted", func() error {
+			return pollUntil(ctx, 20*time.Minute, func() (bool, error) {
+				left, err := listClusters()
+				return !slices.ContainsFunc(left, func(c clusterapi.GetClusterResponse) bool { return deletingClusters[c.Id.String()] }), err
+			})
 		})
 	}
 
 	return b.err()
 }
 
+// deleteResource treats 404 as already deleted.
 func deleteResource(ctx context.Context, client *api.Client, url string) error {
 	cfg := api.EndpointCfg{Url: url, Method: http.MethodDelete, SuccessStatus: http.StatusAccepted}
 	_, err := client.ExecuteWithRetry(ctx, cfg, nil, globalToken, nil)
-	return err
+	return ignoreNotFound(err)
+}
+
+func unprotectCluster(ctx context.Context, client *api.Client, clusterURL string) error {
+	cfg := api.EndpointCfg{Url: clusterURL + "/deletionProtection", Method: http.MethodPut, SuccessStatus: http.StatusNoContent}
+	_, err := client.ExecuteWithRetry(ctx, cfg, clusterapi.UpdateDeletionProtectionRequest{DeletionProtection: false}, globalToken, nil)
+	return ignoreNotFound(err)
 }
 
 func ignoreNotFound(err error) error {
