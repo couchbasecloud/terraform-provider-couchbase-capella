@@ -9,6 +9,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
+	clusterapi "github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/api/cluster"
 	capellaschema "github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/schema"
 )
 
@@ -128,7 +129,15 @@ func ClusterSchema() schema.Schema {
 	})
 
 	capellaschema.AddAttr(attrs, "current_state", clusterBuilder, stringAttribute([]string{computed}))
-	capellaschema.AddAttr(attrs, "connection_string", clusterBuilder, stringAttribute([]string{computed}))
+	connectionString := stringAttribute([]string{computed})
+	capellaschema.AddAttr(attrs, "connection_string", clusterBuilder, connectionString)
+	connectionString.MarkdownDescription += capellaschema.MongoConnectionStringDescription
+
+	compatibilityType := stringAttribute(
+		[]string{optional, computed, useStateForUnknown, requiresReplaceIfConfigured},
+		stringvalidator.OneOf(string(clusterapi.CompatibilityTypeCouchbase), string(clusterapi.CompatibilityTypeMongo)),
+	)
+	capellaschema.AddAttr(attrs, "compatibility_type", clusterBuilder, compatibilityType, "CreateClusterRequest")
 	capellaschema.AddAttr(attrs, "app_service_id", clusterBuilder, stringAttribute([]string{computed}))
 	capellaschema.AddAttr(attrs, "audit", clusterBuilder, computedAuditAttribute())
 	capellaschema.AddAttr(attrs, "if_match", clusterBuilder, stringAttribute([]string{optional}))
