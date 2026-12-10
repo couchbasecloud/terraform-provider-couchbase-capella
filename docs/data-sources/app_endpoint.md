@@ -30,7 +30,8 @@ The data source retrieves a single App Endpoint configuration for an App Service
 - `cors` (Attributes) (see [below for nested schema](#nestedatt--cors))
 - `delta_sync_enabled` (Boolean) - Enable/disable delta sync
  - **Default**: `false`
-- `import_partitions` (Number) - Number of import partitions used to process mutations from the backing bucket. Defaults to 16.
+- `import_partitions` (Number) - Number of import partitions used to process mutations from the backing bucket. Higher values increase import concurrency for write-heavy workloads. Changing it briefly restarts import processing for the App Endpoint.
+ - **Valid Values**: `16`, `32`, `64`, `128`
 - `metrics_url` (String)
 - `oidc` (Attributes Set) - OpenID Connect provider configuration. (see [below for nested schema](#nestedatt--oidc))
 - `public_url` (String)

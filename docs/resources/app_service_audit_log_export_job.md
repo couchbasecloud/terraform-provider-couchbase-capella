@@ -4,11 +4,14 @@ page_title: "couchbase-capella_app_service_audit_log_export_job Resource - terra
 subcategory: ""
 description: |-
   This resource allows you to export the audit logs of an App Service for a specific time period. The export job cannot be updated or deleted. Destroying the resource only removes it from the Terraform state.
+  terraform apply waits up to 20 minutes for the export job to reach a final status, and fails when the job fails. If the wait times out, the apply shows a warning and the job continues; run terraform apply --refresh-only to update the state. The known status values are queued and in progress while the job runs, and complete, failed and No Log Files In Requested Time Range when the job is final.
 ---
 
 # couchbase-capella_app_service_audit_log_export_job (Resource)
 
 This resource allows you to export the audit logs of an App Service for a specific time period. The export job cannot be updated or deleted. Destroying the resource only removes it from the Terraform state.
+
+`terraform apply` waits up to 20 minutes for the export job to reach a final status, and fails when the job fails. If the wait times out, the apply shows a warning and the job continues; run `terraform apply --refresh-only` to update the state. The known `status` values are `queued` and `in progress` while the job runs, and `complete`, `failed` and `No Log Files In Requested Time Range` when the job is final.
 
 ## Example Usage
 
@@ -40,10 +43,10 @@ resource "couchbase-capella_app_service_audit_log_export_job" "new_app_service_a
 ### Read-Only
 
 - `audit` (Attributes) Couchbase audit data. (see [below for nested schema](#nestedatt--audit))
-- `download_expires` (String)
-- `download_id` (String)
+- `download_expires` (String) The RFC3339 timestamp at which the download expires.
+- `download_id` (String) The ID used to download the exported audit logs.
 - `id` (String) The ID of this resource.
-- `status` (String)
+- `status` (String) The status of the export job.
 
 <a id="nestedatt--audit"></a>
 ### Nested Schema for `audit`

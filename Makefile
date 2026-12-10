@@ -114,6 +114,16 @@ testacc: ## Run acceptance tests (requires TF_VAR_auth_token, TF_VAR_host, TF_VA
 	@[ "${TF_VAR_organization_id}" ] || ( echo "ERROR: export TF_VAR_organization_id before running acceptance tests"; exit 1 )
 	@TF_ACC=1 go test -timeout=240m -v ./acceptance_tests/
 
+# The two shards together run the same tests as testacc. Run them at the same time,
+# each in its own process; see scripts/run-acc-shard.sh.
+.PHONY: testacc-serial
+testacc-serial: ## Run the acceptance tests that do not run in parallel (run alongside testacc-parallel)
+	@./scripts/run-acc-shard.sh serial
+
+.PHONY: testacc-parallel
+testacc-parallel: ## Run every other acceptance test (run alongside testacc-serial)
+	@./scripts/run-acc-shard.sh parallel
+
 TEST_LIST ?= acceptance_tests/sanity.list
 
 .PHONY: testacc-list

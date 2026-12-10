@@ -21,7 +21,7 @@ func AppServiceAuditLogExportJobsSchema() schema.Schema {
 	// The description is set after AddAttr, as the OpenAPI spec describes export_id as a backup export.
 	exportId := optionalString()
 	capellaschema.AddAttr(attrs, "export_id", appServiceAuditLogExportJobsBuilder, exportId)
-	exportId.MarkdownDescription = "The ID of an export job. When set, only the export job with this ID is returned. When omitted, all export jobs are returned."
+	exportId.MarkdownDescription = "The ID of an export job. When set, only the export job with this ID is returned. An ID that matches no export job returns an empty list. When omitted, all export jobs are returned."
 
 	dataAttrs := make(map[string]schema.Attribute)
 	capellaschema.AddAttr(dataAttrs, "id", appServiceAuditLogExportJobsBuilder, withDescription(computedString(), "The ID of the audit log export job."))

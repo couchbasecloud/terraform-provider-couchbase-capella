@@ -230,6 +230,7 @@ func (f *fakeOutboundPrivateEndpoints) count() int {
 	return len(f.endpoints)
 }
 
+// writeAPIError answers with a Capella v4 error body, so the client returns an *api.Error.
 func writeAPIError(w http.ResponseWriter, status, code int, message string) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(api.Error{Code: code, HttpStatusCode: status, Message: message})

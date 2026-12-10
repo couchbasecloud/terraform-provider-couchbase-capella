@@ -297,6 +297,7 @@ func (p *capellaProvider) DataSources(_ context.Context) []func() datasource.Dat
 		datasources.NewAppServiceLogStreaming,
 		datasources.NewAppEndpointAuditLogEventIDs,
 		datasources.NewAppServiceAuditLogExportJob,
+		datasources.NewAppServiceAuditLogExportJobs,
 		datasources.NewAppServiceAuditLogStreamingState,
 		datasources.NewAppServiceAuditLoggingState,
 		datasources.NewAppServicePrivateEndpointService,
@@ -306,6 +307,13 @@ func (p *capellaProvider) DataSources(_ context.Context) []func() datasource.Dat
 		datasources.NewEventingFunctions,
 		datasources.NewDataApi,
 		datasources.NewOutboundPrivateEndpointCapacity,
+		datasources.NewAlertConfigurationOverrides,
+		datasources.NewAlerts,
+		datasources.NewOrganizationAlertConfiguration,
+		datasources.NewProjectAlertConfiguration,
+		datasources.NewClusterAlertConfiguration,
+		datasources.NewReplication,
+		datasources.NewReplications,
 	}
 }
 
@@ -366,5 +374,10 @@ func (p *capellaProvider) Resources(_ context.Context) []func() resource.Resourc
 		resources.NewDatabaseRole,
 		resources.NewEventingFunction,
 		resources.NewDataApi,
+		resources.NewOrganizationAlertConfiguration,
+		resources.NewProjectAlertConfiguration,
+		resources.NewClusterAlertConfiguration,
+		resources.NewReplication,
+		resources.NewReplicationActivationStatus,
 	}
 }
