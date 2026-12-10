@@ -20,7 +20,11 @@ func OneClusterSchema() schema.Schema {
 	capellaschema.AddAttr(attrs, "description", oneClusterBuilder, computedString())
 	capellaschema.AddAttr(attrs, "enable_private_dns_resolution", oneClusterBuilder, computedBool())
 	capellaschema.AddAttr(attrs, "deletion_protection", oneClusterBuilder, computedBool())
-	capellaschema.AddAttr(attrs, "connection_string", oneClusterBuilder, computedString())
+	connectionString := computedString()
+	capellaschema.AddAttr(attrs, "connection_string", oneClusterBuilder, connectionString)
+	connectionString.MarkdownDescription += capellaschema.MongoConnectionStringDescription
+
+	capellaschema.AddAttr(attrs, "compatibility_type", oneClusterBuilder, computedString())
 	capellaschema.AddAttr(attrs, "configuration_type", oneClusterBuilder, computedString())
 	capellaschema.AddAttr(attrs, "current_state", oneClusterBuilder, computedString())
 	capellaschema.AddAttr(attrs, "app_service_id", oneClusterBuilder, computedString())
