@@ -339,3 +339,48 @@ func TestReconcileAccessKeepsNullBucketsForNonBucketGrants(t *testing.T) {
 	got = reconcileAccess(apiAccess, nil)
 	assert.NotNil(t, got[0].Resources.Buckets)
 }
+
+func TestReconcileAccessKeepsNullBucketsForGlobalPrivilegeWildcard(t *testing.T) {
+	wildcardAPI := func() []providerschema.Access {
+		return []providerschema.Access{newAccess("statsRead", newBucket("*"))}
+	}
+	emptyListsState := func() []providerschema.Access {
+		return []providerschema.Access{{
+			Privileges: newStrings("statsRead"),
+			Resources: &providerschema.Resources{
+				Catalogs:    []types.String{},
+				Credentials: []types.String{},
+			},
+		}}
+	}
+
+	got := reconcileAccess(wildcardAPI(), emptyListsState())
+	assert.Nil(t, got[0].Resources.Buckets, "the implicit wildcard must not replace null buckets")
+	assert.NotNil(t, got[0].Resources.Catalogs)
+	assert.Empty(t, got[0].Resources.Catalogs)
+	assert.NotNil(t, got[0].Resources.Credentials)
+	assert.Empty(t, got[0].Resources.Credentials)
+
+	// An explicitly configured wildcard bucket is kept.
+	explicit := []providerschema.Access{newAccess("statsRead", newBucket("*"))}
+	got = reconcileAccess(wildcardAPI(), explicit)
+	assert.Equal(t, []providerschema.BucketResource{newBucket("*")}, got[0].Resources.Buckets)
+
+	// A wildcard bucket with scopes is a real grant, so it still surfaces.
+	scoped := []providerschema.Access{newAccess("statsRead", newBucket("*", newScope("s")))}
+	got = reconcileAccess(scoped, emptyListsState())
+	assert.Len(t, got[0].Resources.Buckets, 1)
+
+	// Import has no prior state, so the API value is kept as is.
+	got = reconcileAccess(wildcardAPI(), nil)
+	assert.Equal(t, []providerschema.BucketResource{newBucket("*")}, got[0].Resources.Buckets)
+}
+
+func TestIsWildcardOnlyBuckets(t *testing.T) {
+	assert.True(t, isWildcardOnlyBuckets([]providerschema.BucketResource{newBucket("*")}))
+	assert.False(t, isWildcardOnlyBuckets(nil))
+	assert.False(t, isWildcardOnlyBuckets([]providerschema.BucketResource{}))
+	assert.False(t, isWildcardOnlyBuckets([]providerschema.BucketResource{newBucket("b")}))
+	assert.False(t, isWildcardOnlyBuckets([]providerschema.BucketResource{newBucket("*", newScope("s"))}))
+	assert.False(t, isWildcardOnlyBuckets([]providerschema.BucketResource{newBucket("*"), newBucket("b")}))
+}

@@ -156,9 +156,10 @@ func mergeAccessEntry(apiEntry, stateEntry providerschema.Access) providerschema
 		merged.Resources = nil
 	case stateEntry.Resources != nil && apiEntry.Resources != nil:
 		buckets := reconcileBuckets(apiEntry.Resources.Buckets, stateEntry.Resources.Buckets)
-		if stateEntry.Resources.Buckets == nil && len(buckets) == 0 {
-			// The API returns an empty bucket list for catalog and credential grants.
-			// Keep the configured null so refresh does not report a diff.
+		if stateEntry.Resources.Buckets == nil && (len(buckets) == 0 || isWildcardOnlyBuckets(buckets)) {
+			// The API returns an empty bucket list for catalog and credential grants,
+			// and an implicit wildcard bucket for global privileges. Keep the
+			// configured null so refresh does not report a diff.
 			buckets = nil
 		}
 		merged.Resources = &providerschema.Resources{
@@ -256,11 +257,19 @@ func reorderToState[T any](apiItems, stateItems []T, key func(T) string, merge f
 // isWildcardOnlyResourcesSchema returns true when the resources contain only
 // a single wildcard ("*") bucket with no scopes.
 func isWildcardOnlyResourcesSchema(res *providerschema.Resources) bool {
-	if res == nil || len(res.Buckets) != 1 || len(res.Catalogs) > 0 || len(res.Credentials) > 0 {
+	if res == nil || len(res.Catalogs) > 0 || len(res.Credentials) > 0 {
 		return false
 	}
-	b := res.Buckets[0]
-	return b.Name.ValueString() == "*" && len(b.Scopes) == 0
+	return isWildcardOnlyBuckets(res.Buckets)
+}
+
+// isWildcardOnlyBuckets returns true when buckets holds only a single wildcard
+// ("*") bucket with no scopes.
+func isWildcardOnlyBuckets(buckets []providerschema.BucketResource) bool {
+	if len(buckets) != 1 {
+		return false
+	}
+	return buckets[0].Name.ValueString() == "*" && len(buckets[0].Scopes) == 0
 }
 
 // privilegesKey builds a deterministic string from a set of privilege values
