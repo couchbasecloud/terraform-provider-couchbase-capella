@@ -123,12 +123,6 @@ func TestCheckForFreeTierClusterStatus_TimesOutWithoutReachingTerminalState(t *t
 	assert.ErrorContains(t, err, "timed out")
 }
 
-// writeAPIError answers with a Capella v4 error body, so the client returns an *api.Error.
-func writeAPIError(w http.ResponseWriter, status int) {
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(api.Error{Code: 10000, HttpStatusCode: status, Message: http.StatusText(status)})
-}
-
 func TestCheckForFreeTierClusterStatus_RetriesTransientGetError(t *testing.T) {
 	fastFreeTierClusterPolling(t)
 
@@ -139,7 +133,7 @@ func TestCheckForFreeTierClusterStatus_RetriesTransientGetError(t *testing.T) {
 		defer mu.Unlock()
 		calls++
 		if calls == 1 {
-			writeAPIError(w, http.StatusInternalServerError)
+			writeAPIError(w, http.StatusInternalServerError, 10000, http.StatusText(http.StatusInternalServerError))
 			return
 		}
 		w.WriteHeader(http.StatusOK)
@@ -166,7 +160,7 @@ func TestCheckForFreeTierClusterStatus_ReturnsImmediatelyOnNotFound(t *testing.T
 		mu.Lock()
 		calls++
 		mu.Unlock()
-		writeAPIError(w, http.StatusNotFound)
+		writeAPIError(w, http.StatusNotFound, 10000, http.StatusText(http.StatusNotFound))
 	}
 
 	f := newTestFreeTierCluster(t, handler)
@@ -184,7 +178,7 @@ func TestCheckForFreeTierClusterStatus_TimesOutOnPersistentGetError(t *testing.T
 	fastFreeTierClusterPolling(t)
 
 	handler := func(w http.ResponseWriter, r *http.Request) {
-		writeAPIError(w, http.StatusInternalServerError)
+		writeAPIError(w, http.StatusInternalServerError, 10000, http.StatusText(http.StatusInternalServerError))
 	}
 
 	f := newTestFreeTierCluster(t, handler)
