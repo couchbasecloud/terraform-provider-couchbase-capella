@@ -22,11 +22,14 @@ import (
 
 // TestAccAppServiceMaintenancesDataSourceMatchesAPI compares every listed maintenance with the
 // public list endpoint, so a mapping bug in the data source cannot hide behind a non-empty count.
+// It runs serially: the reschedule tests move the same maintenance, and in CI the parallel shard runs
+// at the same time as the serial one.
 func TestAccAppServiceMaintenancesDataSourceMatchesAPI(t *testing.T) {
+	skipUnlessAcceptance(t)
 	dataSourceName := randomStringWithPrefix("tf_acc_app_service_maintenances_")
 	dataSourceReference := "data.couchbase-capella_app_service_maintenances." + dataSourceName
 
-	resource.ParallelTest(t, resource.TestCase{
+	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
 		Steps: []resource.TestStep{
 			{
