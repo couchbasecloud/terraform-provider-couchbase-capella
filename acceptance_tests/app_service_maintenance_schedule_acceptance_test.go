@@ -26,7 +26,7 @@ func TestAccAppServiceMaintenancesDataSource(t *testing.T) {
 			{
 				Config: globalProviderBlock + testAccAppServiceMaintenancesDataSourceConfig(dataSourceName),
 				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttr(dataSourceReference, "app_service_id", globalAppServiceId),
+					resource.TestCheckResourceAttr(dataSourceReference, "app_service_id", maintenanceFixture().AppServiceId),
 					resource.TestCheckResourceAttrSet(dataSourceReference, "data.#"),
 				),
 			},
@@ -39,10 +39,10 @@ func TestAccAppServiceMaintenancesDataSource(t *testing.T) {
 func TestAccAppServiceMaintenanceSchedule(t *testing.T) {
 	maintenance, err := findReschedulableAppServiceMaintenance(context.Background())
 	if err != nil {
-		t.Skipf("skipping: could not list maintenances of app service %s: %v", globalAppServiceId, err)
+		t.Skipf("skipping: could not list maintenances of app service %s: %v", maintenanceFixture().AppServiceId, err)
 	}
 	if maintenance == nil {
-		t.Skip("no pending maintenance queued at least 30 minutes ahead, with room before reschedule_by, on app service " + globalAppServiceId)
+		t.Skip("no pending maintenance queued at least 30 minutes ahead, with room before reschedule_by, on app service " + maintenanceFixture().AppServiceId)
 	}
 
 	resourceName := randomStringWithPrefix("tf_acc_app_service_maintenance_schedule_")
@@ -94,10 +94,10 @@ func TestAccAppServiceMaintenanceSchedule(t *testing.T) {
 func TestAccAppServiceMaintenanceSchedule_AV_153988(t *testing.T) {
 	maintenance, err := findReschedulableAppServiceMaintenance(context.Background())
 	if err != nil {
-		t.Skipf("skipping: could not list maintenances of app service %s: %v", globalAppServiceId, err)
+		t.Skipf("skipping: could not list maintenances of app service %s: %v", maintenanceFixture().AppServiceId, err)
 	}
 	if maintenance == nil {
-		t.Skip("no pending maintenance queued at least 30 minutes ahead, with room before reschedule_by, on app service " + globalAppServiceId)
+		t.Skip("no pending maintenance queued at least 30 minutes ahead, with room before reschedule_by, on app service " + maintenanceFixture().AppServiceId)
 	}
 
 	resourceName := randomStringWithPrefix("tf_acc_app_service_maintenance_schedule_")
@@ -143,7 +143,7 @@ data "couchbase-capella_app_service_maintenances" "%[1]s" {
   cluster_id      = "%[4]s"
   app_service_id  = "%[5]s"
 }
-`, dataSourceName, globalOrgId, globalProjectId, globalClusterId, globalAppServiceId)
+`, dataSourceName, globalOrgId, maintenanceFixture().ProjectId, maintenanceFixture().ClusterId, maintenanceFixture().AppServiceId)
 }
 
 func testAccAppServiceMaintenanceScheduleConfig(resourceName, maintenanceId, queueAt string) string {
@@ -156,17 +156,17 @@ resource "couchbase-capella_app_service_maintenance_schedule" "%[1]s" {
   maintenance_id  = "%[6]s"
   queue_at        = "%[7]s"
 }
-`, resourceName, globalOrgId, globalProjectId, globalClusterId, globalAppServiceId, maintenanceId, queueAt)
+`, resourceName, globalOrgId, maintenanceFixture().ProjectId, maintenanceFixture().ClusterId, maintenanceFixture().AppServiceId, maintenanceId, queueAt)
 }
 
 func appServiceMaintenanceScheduleImportId(maintenanceId string) string {
 	return fmt.Sprintf("organization_id=%s,project_id=%s,cluster_id=%s,app_service_id=%s,maintenance_id=%s",
-		globalOrgId, globalProjectId, globalClusterId, globalAppServiceId, maintenanceId)
+		globalOrgId, maintenanceFixture().ProjectId, maintenanceFixture().ClusterId, maintenanceFixture().AppServiceId, maintenanceId)
 }
 
 func appServiceMaintenancesURL() string {
 	return fmt.Sprintf("%s/v4/organizations/%s/projects/%s/clusters/%s/appservices/%s/maintenances",
-		globalHost, globalOrgId, globalProjectId, globalClusterId, globalAppServiceId)
+		globalHost, globalOrgId, maintenanceFixture().ProjectId, maintenanceFixture().ClusterId, maintenanceFixture().AppServiceId)
 }
 
 func findReschedulableAppServiceMaintenance(ctx context.Context) (*appservice_maintenance.GetMaintenanceResponse, error) {

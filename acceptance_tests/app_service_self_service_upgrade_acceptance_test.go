@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"testing"
 	"time"
 
@@ -19,19 +18,27 @@ import (
 )
 
 func TestAccDatasourceAppServiceSelfServiceUpgradeAvailableVersions(t *testing.T) {
+	skipUnlessAcceptance(t)
 	dataSourceName := randomStringWithPrefix("tf_acc_app_service_self_service_upgrade_available_versions_")
 	dataSourceReference := "data.couchbase-capella_app_service_self_service_upgrade_available_versions." + dataSourceName
 
 	versions, err := listAvailableSelfServiceUpgradeVersions(context.Background())
 	if err != nil {
-		t.Fatalf("could not list the available versions of app service %s: %v", globalAppServiceId, err)
+		t.Fatalf("could not list the available versions of app service %s: %v", ssuFixture().AppServiceId, err)
+	}
+	versionIds := make([]string, 0, len(versions))
+	for _, v := range versions {
+		versionIds = append(versionIds, v.Id)
+	}
+	if err := checkVersionsNotOlderThanDeployed(versionIds); err != nil {
+		t.Fatal(err)
 	}
 
 	checks := []resource.TestCheckFunc{
 		resource.TestCheckResourceAttr(dataSourceReference, "organization_id", globalOrgId),
-		resource.TestCheckResourceAttr(dataSourceReference, "project_id", globalProjectId),
-		resource.TestCheckResourceAttr(dataSourceReference, "cluster_id", globalClusterId),
-		resource.TestCheckResourceAttr(dataSourceReference, "app_service_id", globalAppServiceId),
+		resource.TestCheckResourceAttr(dataSourceReference, "project_id", ssuFixture().ProjectId),
+		resource.TestCheckResourceAttr(dataSourceReference, "cluster_id", ssuFixture().ClusterId),
+		resource.TestCheckResourceAttr(dataSourceReference, "app_service_id", ssuFixture().AppServiceId),
 		resource.TestCheckResourceAttr(dataSourceReference, "data.#", fmt.Sprint(len(versions))),
 	}
 	// The data source must expose every field of each version as the API returns it.
@@ -71,9 +78,9 @@ func TestAccDatasourceAppServiceSelfServiceUpgrades(t *testing.T) {
 				Config: testAccAppServiceSelfServiceUpgradesConfig(dataSourceName),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(dataSourceReference, "organization_id", globalOrgId),
-					resource.TestCheckResourceAttr(dataSourceReference, "project_id", globalProjectId),
-					resource.TestCheckResourceAttr(dataSourceReference, "cluster_id", globalClusterId),
-					resource.TestCheckResourceAttr(dataSourceReference, "app_service_id", globalAppServiceId),
+					resource.TestCheckResourceAttr(dataSourceReference, "project_id", ssuFixture().ProjectId),
+					resource.TestCheckResourceAttr(dataSourceReference, "cluster_id", ssuFixture().ClusterId),
+					resource.TestCheckResourceAttr(dataSourceReference, "app_service_id", ssuFixture().AppServiceId),
 					resource.TestCheckResourceAttrSet(dataSourceReference, "data.#"),
 				),
 			},
@@ -81,17 +88,18 @@ func TestAccDatasourceAppServiceSelfServiceUpgrades(t *testing.T) {
 	})
 }
 
-// TestAccAppServiceSelfServiceUpgradeResource schedules an upgrade of the shared App Service days
-// ahead and cancels it on destroy, so the App Service is never upgraded. It runs sequentially, not in
+// TestAccAppServiceSelfServiceUpgradeResource schedules an upgrade days ahead and cancels it on
+// destroy, so the App Service is never upgraded. It runs sequentially, not in
 // parallel, because TestAccAppServiceMaintenanceSchedule reschedules any pending maintenance of the
 // same App Service, which would include this upgrade.
 func TestAccAppServiceSelfServiceUpgradeResource(t *testing.T) {
+	skipUnlessAcceptance(t)
 	versions, err := listAvailableSelfServiceUpgradeVersions(context.Background())
 	if err != nil {
-		t.Fatalf("could not list the available versions of app service %s: %v", globalAppServiceId, err)
+		t.Fatalf("could not list the available versions of app service %s: %v", ssuFixture().AppServiceId, err)
 	}
 	if len(versions) == 0 {
-		t.Skip("no self-service upgrade version is available for app service " + globalAppServiceId)
+		t.Skip("no self-service upgrade version is available for app service " + ssuFixture().AppServiceId)
 	}
 	versionId := versions[0].Id
 
@@ -115,9 +123,9 @@ func TestAccAppServiceSelfServiceUpgradeResource(t *testing.T) {
 				Check: resource.ComposeAggregateTestCheckFunc(
 					testAccExistsAppServiceSelfServiceUpgradeResource(resourceReference),
 					resource.TestCheckResourceAttr(resourceReference, "organization_id", globalOrgId),
-					resource.TestCheckResourceAttr(resourceReference, "project_id", globalProjectId),
-					resource.TestCheckResourceAttr(resourceReference, "cluster_id", globalClusterId),
-					resource.TestCheckResourceAttr(resourceReference, "app_service_id", globalAppServiceId),
+					resource.TestCheckResourceAttr(resourceReference, "project_id", ssuFixture().ProjectId),
+					resource.TestCheckResourceAttr(resourceReference, "cluster_id", ssuFixture().ClusterId),
+					resource.TestCheckResourceAttr(resourceReference, "app_service_id", ssuFixture().AppServiceId),
 					resource.TestCheckResourceAttr(resourceReference, "version_id", versionId),
 					resource.TestCheckResourceAttr(resourceReference, "queue_at", queueAt),
 					resource.TestCheckResourceAttr(resourceReference, "current_state", "pending"),
@@ -144,9 +152,9 @@ func TestAccAppServiceSelfServiceUpgradeResource(t *testing.T) {
 				},
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(resourceReference, "organization_id", globalOrgId),
-					resource.TestCheckResourceAttr(resourceReference, "project_id", globalProjectId),
-					resource.TestCheckResourceAttr(resourceReference, "cluster_id", globalClusterId),
-					resource.TestCheckResourceAttr(resourceReference, "app_service_id", globalAppServiceId),
+					resource.TestCheckResourceAttr(resourceReference, "project_id", ssuFixture().ProjectId),
+					resource.TestCheckResourceAttr(resourceReference, "cluster_id", ssuFixture().ClusterId),
+					resource.TestCheckResourceAttr(resourceReference, "app_service_id", ssuFixture().AppServiceId),
 					resource.TestCheckResourceAttr(resourceReference, "version_id", versionId),
 					resource.TestCheckResourceAttr(resourceReference, "queue_at", laterQueueAt),
 					resource.TestCheckResourceAttr(resourceReference, "current_state", "pending"),
@@ -166,16 +174,14 @@ func TestAccAppServiceSelfServiceUpgradeResource(t *testing.T) {
 func TestAccAppServiceSelfServiceUpgrade_AV_153989(t *testing.T) {
 	// The version lookup talks to the API before resource.Test runs, so it has to apply the
 	// acceptance-test gate itself.
-	if os.Getenv(resource.EnvTfAcc) == "" {
-		t.Skipf("Acceptance tests skipped unless env '%s' set", resource.EnvTfAcc)
-	}
+	skipUnlessAcceptance(t)
 
 	versions, err := listAvailableSelfServiceUpgradeVersions(context.Background())
 	if err != nil {
-		t.Fatalf("could not list the available versions of app service %s: %v", globalAppServiceId, err)
+		t.Fatalf("could not list the available versions of app service %s: %v", ssuFixture().AppServiceId, err)
 	}
 	if len(versions) == 0 {
-		t.Skip("no self-service upgrade version is available for app service " + globalAppServiceId)
+		t.Skip("no self-service upgrade version is available for app service " + ssuFixture().AppServiceId)
 	}
 	versionId := versions[0].Id
 
@@ -230,6 +236,93 @@ func TestAccAppServiceSelfServiceUpgrade_AV_153989(t *testing.T) {
 	})
 }
 
+// TestAccAppServiceSelfServiceUpgradeVersionIdInPlace changes the version of a pending upgrade.
+// Capella updates a pending upgrade in place, so the plan must update rather than replace the
+// resource, and the upgrade keeps its ID. It needs two available versions, which the dedicated
+// out-of-date App Service from the Jenkins setup has. It runs sequentially for the same reason as
+// TestAccAppServiceSelfServiceUpgradeResource.
+func TestAccAppServiceSelfServiceUpgradeVersionIdInPlace(t *testing.T) {
+	skipUnlessAcceptance(t)
+
+	versions, err := listAvailableSelfServiceUpgradeVersions(context.Background())
+	if err != nil {
+		t.Fatalf("could not list the available versions of app service %s: %v", ssuFixture().AppServiceId, err)
+	}
+	if len(versions) < 2 {
+		t.Skipf("app service %s has %d available self-service upgrade versions, need 2", ssuFixture().AppServiceId, len(versions))
+	}
+	firstVersionId, secondVersionId := versions[0].Id, versions[1].Id
+
+	resourceName := randomStringWithPrefix("tf_acc_app_service_self_service_upgrade_")
+	resourceReference := "couchbase-capella_app_service_self_service_upgrade." + resourceName
+
+	// The API accepts a queue time at most 7 days ahead.
+	queueAt := time.Now().UTC().Truncate(time.Minute).Add(5 * 24 * time.Hour).Format(time.RFC3339)
+
+	var upgradeId string
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		CheckDestroy:             testAccCheckAppServiceSelfServiceUpgradeCancelled(resourceReference),
+		Steps: []resource.TestStep{
+			{
+				Config: testAccAppServiceSelfServiceUpgradeResourceConfig(resourceName, firstVersionId, queueAt),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceReference, "version_id", firstVersionId),
+					resource.TestCheckResourceAttr(resourceReference, "current_state", "pending"),
+					resource.TestCheckResourceAttrWith(resourceReference, "id", func(id string) error {
+						upgradeId = id
+						return nil
+					}),
+				),
+			},
+			{
+				Config: testAccAppServiceSelfServiceUpgradeResourceConfig(resourceName, secondVersionId, queueAt),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(resourceReference, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceReference, "version_id", secondVersionId),
+					resource.TestCheckResourceAttr(resourceReference, "queue_at", queueAt),
+					resource.TestCheckResourceAttr(resourceReference, "current_state", "pending"),
+					resource.TestCheckResourceAttrWith(resourceReference, "id", func(id string) error {
+						if id != upgradeId {
+							return fmt.Errorf("id changed from %s to %s, expected the upgrade to be updated in place", upgradeId, id)
+						}
+						return nil
+					}),
+					testAccCheckRemoteSelfServiceUpgradeVersion(resourceReference, secondVersionId),
+				),
+			},
+			// Destroy cancels the pending upgrade, which CheckDestroy asserts.
+		},
+	})
+}
+
+// testAccCheckRemoteSelfServiceUpgradeVersion asserts Capella holds the version the state claims,
+// so an update that only changed the state cannot pass.
+func testAccCheckRemoteSelfServiceUpgradeVersion(resourceReference, want string) resource.TestCheckFunc {
+	return func(state *terraform.State) error {
+		attributes, err := appServiceSelfServiceUpgradeAttributes(state, resourceReference)
+		if err != nil {
+			return err
+		}
+		upgrade, err := getAppServiceSelfServiceUpgrade(context.Background(), attributes["id"])
+		if err != nil {
+			return err
+		}
+		if upgrade.VersionId == nil || *upgrade.VersionId != want {
+			got := "<nil>"
+			if upgrade.VersionId != nil {
+				got = *upgrade.VersionId
+			}
+			return fmt.Errorf("capella holds version %s for upgrade %s, expected %s", got, upgrade.Id, want)
+		}
+		return nil
+	}
+}
+
 // cancelAppServiceSelfServiceUpgrade cancels an upgrade through the API, as a user would in the UI.
 func cancelAppServiceSelfServiceUpgrade(ctx context.Context, upgradeId string) error {
 	cfg := api.EndpointCfg{Url: appServiceSelfServiceUpgradesURL() + "/" + upgradeId, Method: http.MethodDelete, SuccessStatus: http.StatusNoContent}
@@ -249,7 +342,22 @@ resource "couchbase-capella_app_service_self_service_upgrade" "%[2]s" {
   version_id      = "%[7]s"
   queue_at        = "%[8]s"
 }
-`, globalProviderBlock, resourceName, globalOrgId, globalProjectId, globalClusterId, globalAppServiceId, versionId, queueAt)
+`, globalProviderBlock, resourceName, globalOrgId, ssuFixture().ProjectId, ssuFixture().ClusterId, ssuFixture().AppServiceId, versionId, queueAt)
+}
+
+// testAccAppServiceSelfServiceUpgradeNowConfig leaves queue_at out, which upgrades the App Service now.
+func testAccAppServiceSelfServiceUpgradeNowConfig(resourceName, versionId string) string {
+	return fmt.Sprintf(`
+%[1]s
+
+resource "couchbase-capella_app_service_self_service_upgrade" "%[2]s" {
+  organization_id = "%[3]s"
+  project_id      = "%[4]s"
+  cluster_id      = "%[5]s"
+  app_service_id  = "%[6]s"
+  version_id      = "%[7]s"
+}
+`, globalProviderBlock, resourceName, globalOrgId, ssuFixture().ProjectId, ssuFixture().ClusterId, ssuFixture().AppServiceId, versionId)
 }
 
 // testAccAppServiceSelfServiceUpgradesDataSourceBlock reads the list after the resource is applied.
@@ -263,7 +371,7 @@ data "couchbase-capella_app_service_self_service_upgrades" "%[1]s" {
 
   depends_on = [%[6]s]
 }
-`, dataSourceName, globalOrgId, globalProjectId, globalClusterId, globalAppServiceId, resourceReference)
+`, dataSourceName, globalOrgId, ssuFixture().ProjectId, ssuFixture().ClusterId, ssuFixture().AppServiceId, resourceReference)
 }
 
 func testAccAppServiceSelfServiceUpgradeAvailableVersionsConfig(dataSourceName string) string {
@@ -276,7 +384,7 @@ data "couchbase-capella_app_service_self_service_upgrade_available_versions" "%[
   cluster_id      = "%[5]s"
   app_service_id  = "%[6]s"
 }
-`, globalProviderBlock, dataSourceName, globalOrgId, globalProjectId, globalClusterId, globalAppServiceId)
+`, globalProviderBlock, dataSourceName, globalOrgId, ssuFixture().ProjectId, ssuFixture().ClusterId, ssuFixture().AppServiceId)
 }
 
 func testAccAppServiceSelfServiceUpgradesConfig(dataSourceName string) string {
@@ -289,7 +397,7 @@ data "couchbase-capella_app_service_self_service_upgrades" "%[2]s" {
   cluster_id      = "%[5]s"
   app_service_id  = "%[6]s"
 }
-`, globalProviderBlock, dataSourceName, globalOrgId, globalProjectId, globalClusterId, globalAppServiceId)
+`, globalProviderBlock, dataSourceName, globalOrgId, ssuFixture().ProjectId, ssuFixture().ClusterId, ssuFixture().AppServiceId)
 }
 
 func generateAppServiceSelfServiceUpgradeImportIdForResource(resourceReference string) resource.ImportStateIdFunc {
@@ -316,7 +424,7 @@ func appServiceSelfServiceUpgradeAttributes(state *terraform.State, resourceRefe
 
 func appServiceSelfServiceUpgradesURL() string {
 	return fmt.Sprintf("%s/v4/organizations/%s/projects/%s/clusters/%s/appservices/%s/selfServiceUpgrades",
-		globalHost, globalOrgId, globalProjectId, globalClusterId, globalAppServiceId)
+		globalHost, globalOrgId, ssuFixture().ProjectId, ssuFixture().ClusterId, ssuFixture().AppServiceId)
 }
 
 func getAppServiceSelfServiceUpgrade(ctx context.Context, upgradeId string) (*appservice_maintenance.GetMaintenanceResponse, error) {
