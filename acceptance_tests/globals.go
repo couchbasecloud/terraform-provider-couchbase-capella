@@ -29,7 +29,7 @@ var (
 	// these global variables are set by setup().
 	globalProjectId      string
 	globalClusterId      string
-	globalClusterName    = "tf_acc_test_cluster_common"
+	globalClusterName    = withRunTag("tf_acc_test_cluster_common")
 	globalBucketName     = "default"
 	globalScopeName      = "_default"
 	globalCollectionName = "_default"
@@ -42,7 +42,7 @@ var (
 	globalMetadataBucketId   string
 
 	globalAppServiceId       string
-	globalAppServiceName     = "tf_acc_test_app_service_common"
+	globalAppServiceName     = withRunTag("tf_acc_test_app_service_common")
 	globalAppEndpointName    = "tf_acc_test_app_endpoint_common"
 	globalAppEndpointCreated bool
 	globalProjectCreated     bool
@@ -59,7 +59,7 @@ var (
 	// kept separate from the global cluster to avoid rebalance contention with app service tests.
 	dmClusterId      string
 	dmClusterCreated bool
-	dmClusterName    = "tf_acc_test_cluster_dm"
+	dmClusterName    = withRunTag("tf_acc_test_cluster_dm")
 	dmBucketId       string
 	dmBucketCreated  bool
 	dmBucketName     = "default"

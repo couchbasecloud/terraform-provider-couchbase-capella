@@ -20,6 +20,16 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 
+	// TF_ACC_SWEEP_PATTERN switches the binary to sweep mode: delete matching
+	// leftovers in TF_VAR_project_id and exit without provisioning or testing.
+	if pattern := os.Getenv("TF_ACC_SWEEP_PATTERN"); pattern != "" {
+		if err := sweep(context.Background(), api.NewClient(timeout), pattern); err != nil {
+			log.Print(err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+
 	// The server_version default is injected from globalServerVersion so HCL that
 	// references var.server_version resolves to the same version the API-created
 	// fixture clusters use. Terraform also reads TF_VAR_server_version directly
@@ -156,69 +166,51 @@ func setup(ctx context.Context, client *api.Client) error {
 	return nil
 }
 
+// cleanup tears down the shared fixtures. It is best effort; see bestEffort.
 func cleanup(ctx context.Context, client *api.Client) error {
-	if err := cleanupAppEndpointTestEnvironment(ctx, client); err != nil {
-		return err
-	}
+	var b bestEffort
+	try := b.try
+
+	try("app endpoint test environment", func() error { return cleanupAppEndpointTestEnvironment(ctx, client) })
 
 	if globalAppEndpointCreated {
-		if err := deleteFixtureEndpoint(ctx, client, globalAppEndpointName); err != nil {
-			return err
-		}
+		try("fixture app endpoint", func() error { return deleteFixtureEndpoint(ctx, client, globalAppEndpointName) })
 	}
 
 	if globalAppServiceCreated {
-		if err := destroyAppService(ctx, client); err != nil {
-			return err
-		}
-
-		if err := appServiceWait(ctx, client, true); err != nil {
-			return err
+		if try("app service", func() error { return destroyAppService(ctx, client) }) {
+			try("wait app service destroyed", func() error { return appServiceWait(ctx, client, true) })
 		}
 	}
 
 	if replicationAnchorCreated {
-		if err := destroyReplicationAnchor(ctx, client); err != nil {
-			return err
-		}
+		try("replication anchor", func() error { return destroyReplicationAnchor(ctx, client) })
 	}
 
 	if dmBucketCreated {
-		if err := destroyDMBucket(ctx, client); err != nil {
-			return err
-		}
+		try("data migration bucket", func() error { return destroyDMBucket(ctx, client) })
 	}
 
 	if dmClusterCreated {
-		if err := destroyDMCluster(ctx, client); err != nil {
-			return err
-		}
-
-		if err := dmClusterWait(ctx, client, true); err != nil {
-			return err
+		if try("data migration cluster", func() error { return destroyDMCluster(ctx, client) }) {
+			try("wait data migration cluster destroyed", func() error { return dmClusterWait(ctx, client, true) })
 		}
 	}
 
 	if globalClusterCreated {
-		if err := destroyCluster(ctx, client); err != nil {
-			return err
-		}
-
-		if err := clusterWait(ctx, client, true); err != nil {
-			return err
+		if try("cluster", func() error { return destroyCluster(ctx, client) }) {
+			try("wait cluster destroyed", func() error { return clusterWait(ctx, client, true) })
 		}
 	}
 
 	// Destroy snapshot cluster only if ensureSnapshotCluster() created one.
-	if err := destroySnapshotClusterIfCreated(ctx, client); err != nil {
-		return err
-	}
+	try("snapshot cluster", func() error { return destroySnapshotClusterIfCreated(ctx, client) })
 
+	// Attempted even after earlier failures: Capella rejects deleting a project
+	// that still holds clusters, but if they did go away the project should too.
 	if globalProjectCreated {
-		if err := destroyProject(ctx, client); err != nil {
-			return err
-		}
+		try("project", func() error { return destroyProject(ctx, client) })
 	}
 
-	return nil
+	return b.err()
 }

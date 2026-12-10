@@ -223,14 +223,14 @@ resource "couchbase-capella_app_service" "%[4]s" {
   organization_id = "%[2]s"
   project_id      = "%[3]s"
   cluster_id      = couchbase-capella_cluster.%[5]s.id
-  name            = "tf_acc_test_app_service"
+  name            = "%[8]s"
   version         = "%[7]s"
   compute = {
     cpu = 2
     ram = 4
   }
 }
-`, globalProviderBlock, globalOrgId, globalProjectId, resourceName, clusterName, cidr, version)
+`, globalProviderBlock, globalOrgId, globalProjectId, resourceName, clusterName, cidr, version, withRunTag("tf_acc_test_app_service"))
 }
 
 func testAccAppServiceResourceOptionalFieldsConfig(resourceName, clusterName, cidr, appServiceName, description, version string, nodes, cpu, ram int) string {

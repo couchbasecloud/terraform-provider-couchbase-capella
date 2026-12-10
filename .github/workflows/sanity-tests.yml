@@ -1,11 +1,19 @@
 name: Sanity Tests
 
 # Runs the P0 acceptance test suite (acceptance_tests/sanity.list) as the
-# pull request gate.
+# pull request gate for PRs into main. PRs into feature branches are skipped so
+# work-in-progress changes don't run against, and leak resources into, the
+# shared sanity tenant.
 on:
   workflow_dispatch:
   pull_request:
+    branches:
+      - main
 
+# Runs of one PR are serialized; runs of different PRs go in parallel. They all
+# share the CAPELLA_PROJECT_ID project, so every cluster and app service a run
+# creates carries TF_ACC_RUN_TAG in its name, and the sweeps below only ever
+# delete names carrying this PR's tag.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: false
@@ -17,13 +25,18 @@ jobs:
   sanity:
     name: P0 Sanity Suite
     runs-on: ubuntu-latest
-    timeout-minutes: 200
+    # Setup (~10) + pre-sweep (40) + suite (200) + final sweep (40). The job
+    # deadline is hard, and always() cannot extend it, so it must cover every
+    # step's limit or the final sweep can be cut short.
+    timeout-minutes: 290
 
     env:
       TF_VAR_auth_token: ${{ secrets.CAPELLA_AUTH_TOKEN }}
       TF_VAR_organization_id: ${{ secrets.CAPELLA_ORGANIZATION_ID }}
       TF_VAR_host: ${{ secrets.CAPELLA_HOST }}
+      TF_VAR_project_id: ${{ secrets.CAPELLA_PROJECT_ID }}
       CAPELLA_OPENAPI_SPEC_PATH: ${{ github.workspace }}/openapi.generated.yaml
+      TF_ACC_RUN_TAG: pr${{ github.event.pull_request.number || 'manual' }}_r${{ github.run_id }}
 
     steps:
       - name: Check out code
@@ -39,5 +52,24 @@ jobs:
         with:
           terraform_version: 1.14.9
           terraform_wrapper: false
+      # Runs of this PR are serialized, so anything carrying this PR's tag now
+      # was left by an earlier run that was cancelled or timed out. A leftover
+      # that cannot be deleted is logged but does not block the suite.
+      - name: Sweep leftovers from earlier runs of this PR
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 40
+        env:
+          TF_ACC_SWEEP_PATTERN: _pr${{ github.event.pull_request.number }}_r[0-9]+(_|$)
+        run: go test -count=1 -v ./acceptance_tests/ -run '^$'
       - name: Run sanity tests
+        timeout-minutes: 200
         run: make testacc-sanity
+      # TestMain cleans up after itself, but not when the run is cancelled or
+      # times out. always() runs this step in those cases too.
+      - name: Sweep this run's leftovers
+        if: always()
+        timeout-minutes: 40
+        env:
+          TF_ACC_SWEEP_PATTERN: _${{ env.TF_ACC_RUN_TAG }}(_|$)
+        run: go test -count=1 -v ./acceptance_tests/ -run '^$'
