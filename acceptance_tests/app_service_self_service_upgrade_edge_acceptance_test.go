@@ -34,21 +34,26 @@ func TestAccAppServiceSelfServiceUpgradeInvalidInputs(t *testing.T) {
 	t.Cleanup(func() { cancelSelfServiceUpgradesCreatedSince(t, started) })
 
 	now := started.Truncate(time.Minute)
-	createError := regexp.MustCompile("Error creating App Service self-service upgrade")
+	// The summary alone is emitted for every create failure, so each case also requires a 4xx
+	// rejection whose message names the field at fault. The provider's own detail text names neither.
+	rejected := func(keyword string) *regexp.Regexp {
+		return regexp.MustCompile(`(?s)Error creating App Service self-service upgrade.*"httpStatusCode":4(00|04|22).*(?i:` + keyword + `)`)
+	}
+	versionRejected, queueAtRejected := rejected("version"), rejected("queue")
 	steps := []resource.TestStep{
 		{
 			Config:      testAccAppServiceSelfServiceUpgradeResourceConfig(randomStringWithPrefix("tf_acc_ssu_"), "0.0.0-0.0.0", now.Add(5*24*time.Hour).Format(time.RFC3339)),
-			ExpectError: createError,
+			ExpectError: versionRejected,
 		},
 		{
 			Config:      testAccAppServiceSelfServiceUpgradeResourceConfig(randomStringWithPrefix("tf_acc_ssu_"), versions[0].Id, now.Add(8*24*time.Hour).Format(time.RFC3339)),
-			ExpectError: createError,
+			ExpectError: queueAtRejected,
 		},
 	}
 	if fx.Dedicated {
 		steps = append(steps, resource.TestStep{
 			Config:      testAccAppServiceSelfServiceUpgradeResourceConfig(randomStringWithPrefix("tf_acc_ssu_"), versions[0].Id, now.Add(-time.Hour).Format(time.RFC3339)),
-			ExpectError: createError,
+			ExpectError: queueAtRejected,
 		})
 	}
 

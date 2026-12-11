@@ -71,11 +71,14 @@ func TestAccAppServiceMaintenanceScheduleInvalidQueueAt(t *testing.T) {
 				ExpectError: rescheduleError,
 			},
 			{
+				PreConfig:   func() { requireMaintenanceQueueAt(t, fx, maintenance.Id, original) },
 				Config:      appServiceMaintenanceScheduleConfigFor(fx, resourceName, maintenance.Id, afterRescheduleBy),
 				ExpectError: rescheduleError,
 			},
 			{
-				Config: appServiceMaintenanceScheduleConfigFor(fx, resourceName, maintenance.Id, original.Format(time.RFC3339)),
+				// The apply below reschedules any other time, so the rejected request is checked first.
+				PreConfig: func() { requireMaintenanceQueueAt(t, fx, maintenance.Id, original) },
+				Config:    appServiceMaintenanceScheduleConfigFor(fx, resourceName, maintenance.Id, original.Format(time.RFC3339)),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(resourceReference, "maintenance_id", maintenance.Id),
 					resource.TestCheckResourceAttr(resourceReference, "current_state", "pending"),
@@ -205,6 +208,10 @@ func TestAccAppServiceMaintenanceScheduleSelfServiceUpgradeRecord(t *testing.T) 
 			t.Errorf("could not cancel self-service upgrade %s: %v", upgradeId, err)
 		}
 	})
+	// The POST returns 202 before the record is readable, and the schedule resource fails on a 404.
+	if err := waitForAppServiceMaintenance(ctx, fx, upgradeId, 2*time.Minute); err != nil {
+		t.Fatal(err)
+	}
 
 	resourceName := randomStringWithPrefix("tf_acc_app_service_maintenance_schedule_")
 	resourceReference := "couchbase-capella_app_service_maintenance_schedule." + resourceName
@@ -346,7 +353,12 @@ func testAccCheckMaintenancesMatchAPI(dataSourceReference string, fx appServiceF
 			expected := map[string]string{"kind": m.Type, "initiated_by": m.InitiatedBy, "current_state": m.CurrentState}
 			if m.VersionId != nil {
 				expected["version_id"] = *m.VersionId
+			} else {
+				expected["version_id"] = ""
 			}
+			expected["audit.created_by"] = m.Audit.CreatedBy
+			expected["audit.modified_by"] = m.Audit.ModifiedBy
+			expected["audit.version"] = fmt.Sprint(m.Audit.Version)
 			for name, value := range expected {
 				if attrs[prefix+name] != value {
 					return fmt.Errorf("maintenance %s: %s is %q, the API has %q", m.Id, name, attrs[prefix+name], value)
@@ -356,6 +368,13 @@ func testAccCheckMaintenancesMatchAPI(dataSourceReference string, fx appServiceF
 				return err
 			}
 			if err := sameInstant(m.Id, "completed_at", attrs[prefix+"completed_at"], m.CompletedAt); err != nil {
+				return err
+			}
+			createdAt, modifiedAt := m.Audit.CreatedAt, m.Audit.ModifiedAt
+			if err := sameInstant(m.Id, "audit.created_at", attrs[prefix+"audit.created_at"], &createdAt); err != nil {
+				return err
+			}
+			if err := sameInstant(m.Id, "audit.modified_at", attrs[prefix+"audit.modified_at"], &modifiedAt); err != nil {
 				return err
 			}
 		}
@@ -415,5 +434,31 @@ func testAccCheckSelfServiceUpgradeState(upgradeId, want string) resource.TestCh
 			return fmt.Errorf("self-service upgrade %s is %s, expected %s", upgradeId, upgrade.CurrentState, want)
 		}
 		return nil
+	}
+}
+
+// requireMaintenanceQueueAt stops the test unless Capella still queues the maintenance at want.
+func requireMaintenanceQueueAt(t *testing.T, fx appServiceFixture, maintenanceId string, want time.Time) {
+	t.Helper()
+	if err := testAccCheckRemoteMaintenanceQueueAt(fx, maintenanceId, want)(nil); err != nil {
+		t.Fatalf("a rejected reschedule changed the maintenance: %v", err)
+	}
+}
+
+// waitForAppServiceMaintenance polls until the maintenance can be read, or timeout passes.
+func waitForAppServiceMaintenance(ctx context.Context, fx appServiceFixture, maintenanceId string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		_, err := getAppServiceMaintenance(ctx, fx, maintenanceId)
+		if err == nil {
+			return nil
+		}
+		if notFound, _ := api.CheckResourceNotFoundError(err); !notFound && !retryableAPIError(err) {
+			return fmt.Errorf("could not read maintenance %s: %w", maintenanceId, err)
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("maintenance %s was not readable after %s: %w", maintenanceId, timeout, err)
+		}
+		time.Sleep(5 * time.Second)
 	}
 }

@@ -2,7 +2,9 @@ package acceptance_tests
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
@@ -11,6 +13,8 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
+
+	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/api"
 )
 
 // The self-service upgrade and maintenance schedule tests need App Services that are behind the
@@ -119,9 +123,13 @@ func testAccWaitForSelfServiceUpgradeState(resourceReference, want string, timeo
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
 
-		lastState := ""
+		lastState, lastErr := "", error(nil)
 		for {
 			upgrade, err := getAppServiceSelfServiceUpgrade(ctx, upgradeId)
+			lastErr = err
+			if err != nil && !retryableAPIError(err) {
+				return fmt.Errorf("could not read self-service upgrade %s: %w", upgradeId, err)
+			}
 			if err == nil {
 				lastState = upgrade.CurrentState
 				switch lastState {
@@ -135,7 +143,7 @@ func testAccWaitForSelfServiceUpgradeState(resourceReference, want string, timeo
 
 			select {
 			case <-ctx.Done():
-				return fmt.Errorf("self-service upgrade %s is still %q after %s, expected %s", upgradeId, lastState, timeout, want)
+				return fmt.Errorf("self-service upgrade %s is still %q after %s, expected %s; last error: %v", upgradeId, lastState, timeout, want, lastErr)
 			case <-ticker.C:
 			}
 		}
@@ -166,4 +174,14 @@ func skipWithoutMaintenanceAppService(t *testing.T) {
 	if maintenanceFixture().AppServiceId == "" {
 		t.Skip("no App Service: set the ACC_MAINTENANCE_* fixture variables or TF_VAR_app_service_id")
 	}
+}
+
+// retryableAPIError reports whether a poll should try again: a transport error, a 429 or a 5xx.
+// Any other 4xx, such as a 403 or a 404, will not change by waiting.
+func retryableAPIError(err error) bool {
+	var apiErr *api.Error
+	if !errors.As(err, &apiErr) {
+		return true
+	}
+	return apiErr.HttpStatusCode == http.StatusTooManyRequests || apiErr.HttpStatusCode >= http.StatusInternalServerError
 }

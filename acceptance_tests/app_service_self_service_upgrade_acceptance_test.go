@@ -17,6 +17,9 @@ import (
 	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/api/appservice_self_service_upgrade"
 )
 
+// TestAccDatasourceAppServiceSelfServiceUpgradeAvailableVersions runs serially: it snapshots the
+// versions before Terraform reads them, and TestAccAppServiceSelfServiceUpgradeNow upgrades the same
+// App Service, which changes the list. In CI the parallel shard runs alongside the serial one.
 func TestAccDatasourceAppServiceSelfServiceUpgradeAvailableVersions(t *testing.T) {
 	skipUnlessAcceptance(t)
 	dataSourceName := randomStringWithPrefix("tf_acc_app_service_self_service_upgrade_available_versions_")
@@ -56,7 +59,7 @@ func TestAccDatasourceAppServiceSelfServiceUpgradeAvailableVersions(t *testing.T
 		}
 	}
 
-	resource.ParallelTest(t, resource.TestCase{
+	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
 		Steps: []resource.TestStep{
 			{
