@@ -126,15 +126,22 @@ func TestAccDatabaseRoleResourceWithScopedAccess(t *testing.T) {
 	})
 }
 
-// TestAccDatabaseRoleResourceWithCatalogAndCredentialAccess_AV_151816 tests create, update, revoke and
+// TestAccDatabaseRoleResourceWithCatalogAndCredentialAccess tests create, update, revoke and
 // import of a role granting external catalog and credential privileges. It needs a Couchbase Server 8.5
-// cluster and an existing external credential whose ID is set in ACC_EXTERNAL_CREDENTIAL_ID.
-func TestAccDatabaseRoleResourceWithCatalogAndCredentialAccess_AV_151816(t *testing.T) {
-	t.Skip("AV-151816: catalogs and credentials are internal API fields; unskip once they are public")
+// cluster and an existing external credential whose ID is set in ACC_EXTERNAL_CREDENTIAL_ID. When
+// ACC_EXTERNAL_CATALOG_NAME names an existing catalog, the catalogs are also changed from "*" to it.
+func TestAccDatabaseRoleResourceWithCatalogAndCredentialAccess(t *testing.T) {
+	skipUnlessCatalogAccessEnabled(t)
 
 	credentialID := os.Getenv("ACC_EXTERNAL_CREDENTIAL_ID")
 	if credentialID == "" {
 		t.Skip("ACC_EXTERNAL_CREDENTIAL_ID is not set")
+	}
+
+	// Without a named catalog the update keeps "*", so only the credential revoke is exercised.
+	updatedCatalog := os.Getenv("ACC_EXTERNAL_CATALOG_NAME")
+	if updatedCatalog == "" {
+		updatedCatalog = "*"
 	}
 
 	resourceName := randomStringWithPrefix("tf_acc_db_role_")
@@ -159,13 +166,24 @@ func TestAccDatabaseRoleResourceWithCatalogAndCredentialAccess_AV_151816(t *test
 				ImportState:       true,
 				ImportStateVerify: true,
 			},
-			// Update: change the catalogs and revoke the credential grant.
+			// Update: change the catalogs and keep the credential grant.
 			{
-				Config: testAccDatabaseRoleResourceConfigWithCatalogAccess(resourceName, `["catalog-1"]`, ""),
+				Config: testAccDatabaseRoleResourceConfigWithCatalogAccess(resourceName, fmt.Sprintf("[%q]", updatedCatalog), credentialID),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					testAccExistsDatabaseRoleResource(t, resourceReference),
+					resource.TestCheckResourceAttr(resourceReference, "access.#", "2"),
+					resource.TestCheckResourceAttr(resourceReference, "access.0.resources.catalogs.#", "1"),
+					resource.TestCheckResourceAttr(resourceReference, "access.0.resources.catalogs.0", updatedCatalog),
+					resource.TestCheckResourceAttr(resourceReference, "access.1.resources.credentials.0", credentialID),
+				),
+			},
+			// Update: revoke the credential grant.
+			{
+				Config: testAccDatabaseRoleResourceConfigWithCatalogAccess(resourceName, fmt.Sprintf("[%q]", updatedCatalog), ""),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					testAccExistsDatabaseRoleResource(t, resourceReference),
 					resource.TestCheckResourceAttr(resourceReference, "access.#", "1"),
-					resource.TestCheckResourceAttr(resourceReference, "access.0.resources.catalogs.0", "catalog-1"),
+					resource.TestCheckResourceAttr(resourceReference, "access.0.resources.catalogs.0", updatedCatalog),
 					resource.TestCheckNoResourceAttr(resourceReference, "access.0.resources.credentials"),
 				),
 			},
@@ -287,7 +305,7 @@ func testAccDatabaseRoleResourceConfigWithScopedAccess(resourceName string) stri
 		globalBucketName, globalScopeName, globalCollectionName)
 }
 
-// testAccDatabaseRoleResourceConfigWithCatalogAccess grants externalCatalogRead on catalogs, and
+// testAccDatabaseRoleResourceConfigWithCatalogAccess grants externalCatalogSelect on catalogs, and
 // credentialConsumer on credentialID when it is not empty.
 func testAccDatabaseRoleResourceConfigWithCatalogAccess(resourceName, catalogs, credentialID string) string {
 	credentialAccess := ""
@@ -310,7 +328,7 @@ func testAccDatabaseRoleResourceConfigWithCatalogAccess(resourceName, catalogs, 
 		name            = "%[2]s"
 		access = [
 			{
-				privileges = ["externalCatalogRead"]
+				privileges = ["externalCatalogSelect"]
 				resources = {
 					catalogs = %[6]s
 				}
