@@ -1,7 +1,10 @@
 package schema
 
 import (
+	"fmt"
+
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 
 	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/errors"
 )
@@ -83,23 +86,21 @@ func (a *AppServiceCIDRs) Validate() (organizationId, projectId, clusterId, apps
 	return a.OrganizationId.ValueString(), a.ProjectId.ValueString(), a.ClusterId.ValueString(), a.AppServiceId.ValueString(), nil
 }
 
-// Validate is used to verify that all the fields in the datasource
-// have been populated.
-func (a *AppServiceCIDR) Validate() (organizationId, projectId, clusterId, appserviceId, allowedCIDRId string, err error) {
-	if a.OrganizationId.IsNull() {
-		return "", "", "", "", "", errors.ErrOrganizationIdMissing
+// Validate is used to verify that all the fields in the resource have been populated.
+// On import, it gets the IDs from the import ID string.
+func (a *AppServiceCIDR) Validate() (organizationId, projectId, clusterId, appserviceId, cidrId string, err error) {
+	state := map[Attr]basetypes.StringValue{
+		OrganizationId: a.OrganizationId,
+		ProjectId:      a.ProjectId,
+		ClusterId:      a.ClusterId,
+		AppServiceId:   a.AppServiceId,
+		Id:             a.Id,
 	}
-	if a.ProjectId.IsNull() {
-		return "", "", "", "", "", errors.ErrProjectIdMissing
+
+	IDs, err := validateSchemaState(state)
+	if err != nil {
+		return "", "", "", "", "", fmt.Errorf("failed to validate resource state: %w", err)
 	}
-	if a.ClusterId.IsNull() {
-		return "", "", "", "", "", errors.ErrClusterIdMissing
-	}
-	if a.AppServiceId.IsNull() {
-		return "", "", "", "", "", errors.ErrAppServiceIdMissing
-	}
-	if a.Id.IsNull() {
-		return "", "", "", "", "", errors.ErrAllowListIdMissing
-	}
-	return a.OrganizationId.ValueString(), a.ProjectId.ValueString(), a.ClusterId.ValueString(), a.AppServiceId.ValueString(), a.Id.ValueString(), nil
+
+	return IDs[OrganizationId], IDs[ProjectId], IDs[ClusterId], IDs[AppServiceId], IDs[Id], nil
 }
