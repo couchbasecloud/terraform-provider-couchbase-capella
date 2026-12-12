@@ -335,6 +335,7 @@ func (p *capellaProvider) Resources(_ context.Context) []func() resource.Resourc
 		resources.NewFreeTierCluster,
 		resources.NewFreeTierAppService,
 		resources.NewAppServiceCidr,
+		resources.NewAppServicesBlockedCidr,
 		resources.NewAppServiceAdminUser,
 		resources.NewSnapshotBackup,
 		resources.NewAccessControlFunction,
