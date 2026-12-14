@@ -4,6 +4,7 @@ import (
 	capellaschema "github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/schema"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/setvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -53,7 +54,9 @@ func DatabaseRoleSchema() schema.Schema {
 	})
 
 	accessAttrs := make(map[string]schema.Attribute)
-	capellaschema.AddAttr(accessAttrs, "privileges", databaseRoleBuilder, stringSetAttribute(required))
+	privilegesAttr := stringSetAttribute(required)
+	privilegesAttr.Validators = append(privilegesAttr.Validators, setvalidator.SizeAtLeast(1))
+	capellaschema.AddAttr(accessAttrs, "privileges", databaseRoleBuilder, privilegesAttr)
 	capellaschema.AddAttr(accessAttrs, "resources", databaseRoleBuilder, &schema.SingleNestedAttribute{
 		Optional:   true,
 		Attributes: resourcesAttrs,

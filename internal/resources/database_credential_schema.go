@@ -63,7 +63,9 @@ func DatabaseCredentialSchema() schema.Schema {
 	})
 
 	accessAttrs := make(map[string]schema.Attribute)
-	capellaschema.AddAttr(accessAttrs, "privileges", databaseCredentialBuilder, stringSetAttribute(required))
+	privilegesAttr := stringSetAttribute(required)
+	privilegesAttr.Validators = append(privilegesAttr.Validators, setvalidator.SizeAtLeast(1))
+	capellaschema.AddAttr(accessAttrs, "privileges", databaseCredentialBuilder, privilegesAttr)
 	capellaschema.AddAttr(accessAttrs, "resources", databaseCredentialBuilder, &schema.SingleNestedAttribute{
 		Optional:   true,
 		Attributes: resourcesAttrs,

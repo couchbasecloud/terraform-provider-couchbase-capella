@@ -361,7 +361,15 @@ func (f *FreeTierCluster) checkForFreeTierClusterStatus(ctx context.Context, org
 				const msg = "waiting for free tier cluster to complete the execution"
 				tflog.Info(ctx, msg)
 			default:
-				return nil, err
+				// A not found error is terminal: the cluster no longer exists in the remote
+				// server.  Delete relies on this to detect that the deletion completed, while
+				// Create reports it as an error.  Any other error is treated as transient and
+				// the status is polled again.
+				if resourceNotFound, _ := api.CheckResourceNotFoundError(err); resourceNotFound {
+					return nil, err
+				}
+
+				tflog.Warn(ctx, "could not get free tier cluster status.  retrying...")
 			}
 		}
 	}

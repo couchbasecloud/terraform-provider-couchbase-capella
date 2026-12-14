@@ -96,7 +96,7 @@ func (d *AppServiceAuditLogExportJob) Read(ctx context.Context, req datasource.R
 
 	config.Audit = types.ObjectNull(providerschema.CouchbaseAuditData{}.AttributeTypes())
 	if job.Audit != nil {
-		audit := providerschema.NewCouchbaseAuditData(api.CouchbaseAuditData(*job.Audit))
+		audit := providerschema.NewCouchbaseAuditDataRFC3339(api.CouchbaseAuditData(*job.Audit))
 		var diags diag.Diagnostics
 		config.Audit, diags = types.ObjectValueFrom(ctx, audit.AttributeTypes(), audit)
 		resp.Diagnostics.Append(diags...)

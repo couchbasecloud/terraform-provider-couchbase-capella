@@ -42,8 +42,8 @@ data "couchbase-capella_app_endpoint_audit_log_event_ids" "existing_app_endpoint
 
 Read-Only:
 
-- `description` (String)
-- `enabled` (Boolean)
-- `filterable` (Boolean)
-- `id` (Number)
-- `name` (String)
+- `description` (String) The description of the audit event.
+- `enabled` (Boolean) Whether the audit event is enabled for the App Endpoint.
+- `filterable` (Boolean) Whether the audit event can be enabled or disabled. An event that is not filterable is always logged.
+- `id` (Number) The ID of the audit event. Use this ID in `enabled_event_ids` of the `couchbase-capella_app_endpoint_audit_logging` resource.
+- `name` (String) The name of the audit event.

@@ -36,7 +36,7 @@ data "couchbase-capella_app_service_audit_log_export_jobs" "app_service_audit_lo
 
 ### Optional
 
-- `export_id` (String) The ID of an export job. When set, only the export job with this ID is returned. When omitted, all export jobs are returned.
+- `export_id` (String) The ID of an export job. When set, only the export job with this ID is returned. An ID that matches no export job returns an empty list. When omitted, all export jobs are returned.
 
 ### Read-Only
 

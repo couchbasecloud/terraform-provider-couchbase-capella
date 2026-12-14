@@ -3,12 +3,12 @@
 page_title: "couchbase-capella_app_endpoint_audit_logging Resource - terraform-provider-couchbase-capella"
 subcategory: ""
 description: |-
-  Manages the audit logging configuration of an App Endpoint. Destroying this resource removes it from the Terraform state only. The audit logging configuration in Capella stays in its last state. An attribute that is removed from the config keeps its value in Capella. To clear a set, give it an empty value.
+  Manages the audit logging configuration of an App Endpoint. Creating this resource replaces the audit logging configuration of the App Endpoint, and an attribute that is not in the config gets its default value. Destroying this resource disables audit logging on the App Endpoint. After the create, an attribute that is removed from the config keeps its value in Capella. To clear a set, give it an empty value.
 ---
 
 # couchbase-capella_app_endpoint_audit_logging (Resource)
 
-Manages the audit logging configuration of an App Endpoint. Destroying this resource removes it from the Terraform state only. The audit logging configuration in Capella stays in its last state. An attribute that is removed from the config keeps its value in Capella. To clear a set, give it an empty value.
+Manages the audit logging configuration of an App Endpoint. Creating this resource replaces the audit logging configuration of the App Endpoint, and an attribute that is not in the config gets its default value. Destroying this resource disables audit logging on the App Endpoint. After the create, an attribute that is removed from the config keeps its value in Capella. To clear a set, give it an empty value.
 
 ## Example Usage
 
@@ -55,7 +55,7 @@ resource "couchbase-capella_app_endpoint_audit_logging" "new_app_endpoint_audit_
 - `audit_enabled` (Boolean) - Determines whether audit logging is enabled
 - `disabled_roles` (Attributes Set) (see [below for nested schema](#nestedatt--disabled_roles))
 - `disabled_users` (Attributes Set) (see [below for nested schema](#nestedatt--disabled_users))
-- `enabled_event_ids` (Set of Number)
+- `enabled_event_ids` (Set of Number) The IDs of the audit events to log for the App Endpoint. Use the `couchbase-capella_app_endpoint_audit_log_event_ids` data source to find the valid IDs.
 
 <a id="nestedatt--disabled_roles"></a>
 ### Nested Schema for `disabled_roles`
@@ -75,3 +75,13 @@ Required:
 - `domain` (String) - Domain of the user/role. Can be used to filter logs by domain. Example values: sgw cbs
 - `name` (String) - Name of the user/role
  - **Constraints**: Maximum length: 256 characters
+
+## Import
+
+Import is supported using the following syntax:
+
+The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
+
+```shell
+terraform import couchbase-capella_app_endpoint_audit_logging.new_app_endpoint_audit_logging app_endpoint_name=<app_endpoint_name>,app_service_id=<app_service_id>,cluster_id=<cluster_id>,project_id=<project_id>,organization_id=<organization_id>
+```
