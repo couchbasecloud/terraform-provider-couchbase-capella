@@ -209,7 +209,17 @@ func testAccCheckAppServiceAuditLoggingDisabled(t *testing.T) resource.TestCheck
 	return testAccCheckAppServiceAuditLoggingEnabled(t, false)
 }
 
+// disableAppServiceAuditLogging turns audit logging off only when it is on, as Capella returns 422 "Audit Logging
+// Already Disabled" for a PUT that disables it again.
 func disableAppServiceAuditLogging(t *testing.T) {
+	enabled, err := getAppServiceAuditLoggingEnabled(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !enabled {
+		return
+	}
+
 	data := newTestClient(t)
 	url := fmt.Sprintf("%s/v4/organizations/%s/projects/%s/clusters/%s/appservices/%s/auditLog",
 		globalHost, globalOrgId, globalProjectId, globalClusterId, globalAppServiceId)
