@@ -453,10 +453,6 @@ resource "couchbase-capella_database_credential" %[2]q {
 // no catalog or credential values, so it is not behind ACC_RUN_AV_151816, but like the
 // rest of this file it only runs against Server 8.5 or later.
 func TestAccDatabaseRoleGlobalPrivilegeWithEmptyResourceLists(t *testing.T) {
-	// Known provider bug: mergeAccessEntry suppresses the implicit wildcard bucket only
-	// when the configured resources is null, so an explicitly empty resources block reads
-	// back with buckets = [{ name = "*" }] and the second plan is not empty.
-	t.Skip("explicitly empty catalogs/credentials keep the API's implicit wildcard bucket on read; unskip once the reconciliation fix lands")
 	skipUnlessCatalogAccessServerVersion(t)
 
 	resourceName := randomStringWithPrefix("tf_acc_role_gempty_")
