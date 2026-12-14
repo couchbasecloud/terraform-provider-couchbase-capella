@@ -13,6 +13,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
@@ -110,8 +111,6 @@ func (r *Replication) ValidateConfig(ctx context.Context, req resource.ValidateC
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("mobile_sync_mode"), &mobileSyncMode)...)
 	var forwardLocalOnly types.Bool
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("forward_local_only"), &forwardLocalOnly)...)
-	var filter types.Object
-	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("filter"), &filter)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -150,40 +149,50 @@ func (r *Replication) ValidateConfig(ctx context.Context, req resource.ValidateC
 	}
 
 	validateMappingsConfig(ctx, mappings, &resp.Diagnostics)
-	validateFilterConfig(ctx, filter, &resp.Diagnostics)
+	validateFilterConfig(ctx, req.Config, &resp.Diagnostics)
 	validateConflictLoggingConfig(ctx, conflictLogging, &resp.Diagnostics)
 }
 
 // validateFilterConfig rejects a key filter flag whose document exclude option is not true. A value
 // that is not known yet is not checked. reg_ex is required by the schema, so it is not checked here.
-func validateFilterConfig(ctx context.Context, value types.Object, diags *diag.Diagnostics) {
-	if value.IsNull() || value.IsUnknown() {
-		return
-	}
-
-	var filter providerschema.ReplicationFilter
-	if d := value.As(ctx, &filter, basetypes.ObjectAsOptions{}); d.HasError() {
-		diags.Append(d...)
-		return
-	}
-	if filter.Expressions == nil {
-		return
-	}
-
-	// A null document_exclude_options or flag means false.
-	var deletion, expiration types.Bool
-	if filter.DocumentExcludeOptions != nil {
-		deletion, expiration = filter.DocumentExcludeOptions.Deletion, filter.DocumentExcludeOptions.Expiration
-	}
-
+//
+// Each value is read by its path, so a filter part that is not known yet (a module output, say) is
+// skipped instead of failing the conversion to a struct. A value under a null part is null, which means
+// false. The framework also returns null under an unknown part, so the parts are checked first.
+func validateFilterConfig(ctx context.Context, config tfsdk.Config, diags *diag.Diagnostics) {
 	expressionsPath := path.Root("filter").AtName("expressions")
-	if filter.Expressions.ApplyToDeletions.ValueBool() && !deletion.IsUnknown() && !deletion.ValueBool() {
-		diags.AddAttributeError(expressionsPath.AtName("apply_to_deletions"), "Invalid Replication Filter",
-			"filter.expressions.apply_to_deletions = true needs filter.document_exclude_options.deletion = true.")
+	excludeOptionsPath := path.Root("filter").AtName("document_exclude_options")
+
+	var filter, expressions, excludeOptions types.Object
+	var readDiags diag.Diagnostics
+	readDiags.Append(config.GetAttribute(ctx, path.Root("filter"), &filter)...)
+	readDiags.Append(config.GetAttribute(ctx, expressionsPath, &expressions)...)
+	readDiags.Append(config.GetAttribute(ctx, excludeOptionsPath, &excludeOptions)...)
+	if readDiags.HasError() {
+		diags.Append(readDiags...)
+		return
 	}
-	if filter.Expressions.ApplyToExpirations.ValueBool() && !expiration.IsUnknown() && !expiration.ValueBool() {
-		diags.AddAttributeError(expressionsPath.AtName("apply_to_expirations"), "Invalid Replication Filter",
-			"filter.expressions.apply_to_expirations = true needs filter.document_exclude_options.expiration = true.")
+	if filter.IsUnknown() || expressions.IsUnknown() || excludeOptions.IsUnknown() {
+		return
+	}
+
+	for _, check := range []struct{ flag, option string }{
+		{flag: "apply_to_deletions", option: "deletion"},
+		{flag: "apply_to_expirations", option: "expiration"},
+	} {
+		var flag, option types.Bool
+		var readDiags diag.Diagnostics
+		readDiags.Append(config.GetAttribute(ctx, expressionsPath.AtName(check.flag), &flag)...)
+		readDiags.Append(config.GetAttribute(ctx, excludeOptionsPath.AtName(check.option), &option)...)
+		if readDiags.HasError() {
+			diags.Append(readDiags...)
+			return
+		}
+
+		if flag.ValueBool() && !option.IsUnknown() && !option.ValueBool() {
+			diags.AddAttributeError(expressionsPath.AtName(check.flag), "Invalid Replication Filter",
+				fmt.Sprintf("filter.expressions.%s = true needs filter.document_exclude_options.%s = true.", check.flag, check.option))
+		}
 	}
 }
 

@@ -79,6 +79,13 @@ const (
 	ReplicationMobileSyncModeDescription = "\n - Set to `active` so that App Services can run on both the source and the target. " +
 		"`active` needs cross cluster versioning on both buckets. A create with `active` turns on cross cluster versioning, " +
 		"which cannot be turned off. An update does not."
+	ReplicationForwardLocalOnlyDescription = "\n - Set to true so that the replication sends only the changes made on the source bucket, " +
+		"not the changes that reached it by replication from another bucket. **Warning:** use it only in a full-mesh, " +
+		"active-active topology where every replication in the mesh has the same filter settings. In any other topology, " +
+		"or with different filters, it can cause permanent data loss. It needs Couchbase Server 8.0.3 or later and cross " +
+		"cluster versioning on both the source and the target bucket, which Capella does not turn on for it. It cannot be " +
+		"used with `mobile_sync_mode = \"active\"`. On a `twoWay` replication it applies to both directions. It defaults to " +
+		"false, so removing it from the configuration turns it off."
 	ReplicationConflictLoggingDescription = "\n - Conflict logging. It needs Couchbase Server 8.0 or later and cross cluster versioning " +
 		"on both buckets. Removing it clears the configuration."
 	ReplicationConflictLoggingDisabledDescription   = "\n - Set to true to keep the configuration without logging conflicts."

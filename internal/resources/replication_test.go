@@ -960,6 +960,48 @@ func TestReplicationValidateConfigKeyFilter(t *testing.T) {
 	}
 }
 
+// TestReplicationValidateConfigKeyFilterUnknownParts checks that a filter part that is not known yet,
+// for example a module output, is checked later instead of failing the plan with a conversion error.
+func TestReplicationValidateConfigKeyFilterUnknownParts(t *testing.T) {
+	ctx := context.Background()
+	filterPath := tftypes.NewAttributePath().WithAttributeName("filter")
+
+	for name, unknownPath := range map[string]*tftypes.AttributePath{
+		"unknown expressions":              filterPath.WithAttributeName("expressions"),
+		"unknown document_exclude_options": filterPath.WithAttributeName("document_exclude_options"),
+		"unknown filter":                   filterPath,
+	} {
+		t.Run(name, func(t *testing.T) {
+			model := emptyReplicationModel()
+			model.OrganizationId = types.StringValue(testOrgID)
+			model.ProjectId = types.StringValue(testProjectID)
+			model.ClusterId = types.StringValue(testClusterID)
+			model.SourceBucket = types.StringValue("c291cmNl")
+			model.Target = &providerschema.ReplicationTarget{
+				Cluster: types.StringValue("cluster-2"), Bucket: types.StringValue("dGVzdA=="), Type: types.StringNull(),
+			}
+			// With known values this filter is invalid, so a missing check would show up as an error.
+			model.Filter = testKeyFilter(false, false, true, true)
+
+			raw, err := tftypes.Transform(replicationStateFrom(t, ctx, model).Raw,
+				func(p *tftypes.AttributePath, v tftypes.Value) (tftypes.Value, error) {
+					if p.Equal(unknownPath) {
+						return tftypes.NewValue(v.Type(), tftypes.UnknownValue), nil
+					}
+					return v, nil
+				})
+			require.NoError(t, err)
+
+			req := resource.ValidateConfigRequest{Config: tfsdk.Config{Schema: ReplicationSchema(), Raw: raw}}
+			resp := resource.ValidateConfigResponse{}
+
+			(&Replication{}).ValidateConfig(ctx, req, &resp)
+
+			assertNoDiags(t, resp.Diagnostics)
+		})
+	}
+}
+
 func TestReplicationValidateConfigConflictLogging(t *testing.T) {
 	ctx := context.Background()
 	ruleType := types.ObjectType{AttrTypes: providerschema.ReplicationLoggingRule{}.AttributeTypes()}
