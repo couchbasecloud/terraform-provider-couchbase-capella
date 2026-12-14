@@ -83,10 +83,10 @@ func testMaintenanceScheduleModel(queueAt string) providerschema.AppServiceMaint
 }
 
 // testMaintenanceScheduleState is a stored state, as Read and Update receive it.
-func testMaintenanceScheduleState(initiatedBy string) providerschema.AppServiceMaintenanceSchedule {
+func testMaintenanceScheduleState() providerschema.AppServiceMaintenanceSchedule {
 	model := testMaintenanceScheduleModel("2026-09-05T02:30:00Z")
 	model.Kind, model.VersionId, model.CurrentState = types.StringNull(), types.StringNull(), types.StringNull()
-	model.InitiatedBy = types.StringValue(initiatedBy)
+	model.InitiatedBy = types.StringValue("couchbase")
 	model.CompletedAt, model.RescheduleBy = timetypes.NewRFC3339Null(), timetypes.NewRFC3339Null()
 	model.Audit = types.ObjectNull(providerschema.CouchbaseAuditData{}.AttributeTypes())
 	return model
@@ -238,7 +238,7 @@ func TestAppServiceMaintenanceScheduleRead(t *testing.T) {
 			r, _ := newTestMaintenanceSchedule(t, tt.getStatus, tt.getBody)
 			s := AppServiceMaintenanceScheduleSchema()
 			state := tfsdk.State{Schema: s}
-			require.False(t, state.Set(ctx, testMaintenanceScheduleState("couchbase")).HasError())
+			require.False(t, state.Set(ctx, testMaintenanceScheduleState()).HasError())
 			resp := &resource.ReadResponse{State: state}
 
 			r.Read(ctx, resource.ReadRequest{State: state}, resp)
@@ -272,7 +272,7 @@ func TestAppServiceMaintenanceScheduleUpdate(t *testing.T) {
 	plan := tfsdk.Plan{Schema: s}
 	require.False(t, plan.Set(ctx, testMaintenanceScheduleModel("2026-09-06T04:00:00Z")).HasError())
 	state := tfsdk.State{Schema: s}
-	require.False(t, state.Set(ctx, testMaintenanceScheduleState("couchbase")).HasError())
+	require.False(t, state.Set(ctx, testMaintenanceScheduleState()).HasError())
 	resp := &resource.UpdateResponse{State: state}
 
 	r.Update(ctx, resource.UpdateRequest{Plan: plan, State: state}, resp)
@@ -305,7 +305,7 @@ func TestAppServiceMaintenanceScheduleUpdateKeepsQueueAtOffset(t *testing.T) {
 	s := AppServiceMaintenanceScheduleSchema()
 	plan := tfsdk.Plan{Schema: s}
 	require.False(t, plan.Set(ctx, testMaintenanceScheduleModel(testQueueAtOffset)).HasError())
-	priorState := testMaintenanceScheduleState("couchbase")
+	priorState := testMaintenanceScheduleState()
 	priorState.QueueAt = timetypes.NewRFC3339ValueMust("2026-09-06T04:00:00Z")
 	state := tfsdk.State{Schema: s}
 	require.False(t, state.Set(ctx, priorState).HasError())
@@ -334,7 +334,7 @@ func TestAppServiceMaintenanceScheduleReadQueueAtOffset(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := context.Background()
 			r, _ := newTestMaintenanceSchedule(t, http.StatusOK, testMaintenanceBody)
-			priorState := testMaintenanceScheduleState("couchbase")
+			priorState := testMaintenanceScheduleState()
 			priorState.QueueAt = timetypes.NewRFC3339ValueMust(tt.prior)
 			state := tfsdk.State{Schema: AppServiceMaintenanceScheduleSchema()}
 			require.False(t, state.Set(ctx, priorState).HasError())
