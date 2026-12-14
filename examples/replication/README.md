@@ -37,6 +37,18 @@ About the settings:
   - A scope or collection with no entry uses the default `bucket` and `collection`.
 - Removing the `conflict_logging` block clears the configuration.
 
+# Forward local only
+
+`replication.forward_local_only` is false in this example. When it is true, the replication sends only the changes made on the source bucket, and not the changes that reached the source bucket from another replication.
+
+**Warning:** use it only in a full mesh of active-active replications that all have the same filter settings. In any other topology, or with different filters, it can lose data permanently. Terraform cannot check the other replications in the mesh.
+
+Before you set it to true:
+
+- The clusters must run Couchbase Server 8.0.3 or later.
+- Cross cluster versioning must be on for the source and target buckets, and on every other bucket in the mesh. Capella does not turn it on for `forward_local_only`. Otherwise the create or update fails with a 412 error.
+- `mobile_sync_mode` must not be `active`. Terraform rejects the combination at plan time.
+
 # Example Walkthrough
 
 In this example, we are going to do the following.
@@ -82,6 +94,7 @@ Terraform will perform the following actions:
         }
       + direction              = "oneWay"
       + error                  = (known after apply)
+      + forward_local_only     = false
       + id                     = (known after apply)
       + mobile_sync_mode       = "active"
       + network_usage_limit    = 0
@@ -119,6 +132,7 @@ Terraform will perform the following actions:
               + skip_restream = false
             }
         }
+      + forward_local_only     = false
       + id                     = (known after apply)
       + mappings               = [
           + {
@@ -180,6 +194,7 @@ Changes to Outputs:
       + direction              = "oneWay"
       + error                  = (known after apply)
       + filter                 = null
+      + forward_local_only     = false
       + id                     = (known after apply)
       + mappings               = null
       + mobile_sync_mode       = "active"
@@ -217,6 +232,7 @@ Changes to Outputs:
               + skip_restream = false
             }
         }
+      + forward_local_only     = false
       + id                     = (known after apply)
       + mappings               = [
           + {
@@ -295,6 +311,7 @@ Terraform will perform the following actions:
         }
       + direction              = "oneWay"
       + error                  = (known after apply)
+      + forward_local_only     = false
       + id                     = (known after apply)
       + mobile_sync_mode       = "active"
       + network_usage_limit    = 0
@@ -332,6 +349,7 @@ Terraform will perform the following actions:
               + skip_restream = false
             }
         }
+      + forward_local_only     = false
       + id                     = (known after apply)
       + mappings               = [
           + {
@@ -393,6 +411,7 @@ Changes to Outputs:
       + direction              = "oneWay"
       + error                  = (known after apply)
       + filter                 = null
+      + forward_local_only     = false
       + id                     = (known after apply)
       + mappings               = null
       + mobile_sync_mode       = "active"
@@ -430,6 +449,7 @@ Changes to Outputs:
               + skip_restream = false
             }
         }
+      + forward_local_only     = false
       + id                     = (known after apply)
       + mappings               = [
           + {
@@ -541,6 +561,7 @@ new_mobile_replication = {
   "direction" = "oneWay"
   "error" = tostring(null)
   "filter" = null /* object */
+  "forward_local_only" = false
   "id" = "<mobile_replication_id>"
   "mappings" = toset(null) /* of object */
   "mobile_sync_mode" = "active"
@@ -610,6 +631,7 @@ new_replication = {
       "skip_restream" = false
     }
   }
+  "forward_local_only" = false
   "id" = "<replication_id>"
   "mappings" = toset([
     {
@@ -704,6 +726,7 @@ $ terraform output new_replication
       "skip_restream" = false
     }
   }
+  "forward_local_only" = false
   "id" = "<replication_id>"
   "mappings" = toset([
     {
@@ -801,6 +824,7 @@ $ terraform output new_mobile_replication
   "direction" = "oneWay"
   "error" = tostring(null)
   "filter" = null /* object */
+  "forward_local_only" = false
   "id" = "<mobile_replication_id>"
   "mappings" = toset(null) /* of object */
   "mobile_sync_mode" = "active"
@@ -953,7 +977,7 @@ Terraform will perform the following actions:
       ~ priority               = "high" -> "low"
       + reverse_replication_id = (known after apply)
       ~ status                 = "running" -> (known after apply)
-        # (12 unchanged attributes hidden)
+        # (13 unchanged attributes hidden)
     }
 
 Plan: 0 to add, 1 to change, 0 to destroy.
@@ -967,7 +991,7 @@ Changes to Outputs:
       ~ priority               = "high" -> "low"
       + reverse_replication_id = (known after apply)
       ~ status                 = "running" -> (known after apply)
-        # (13 unchanged attributes hidden)
+        # (14 unchanged attributes hidden)
     }
 
 Do you want to perform these actions?
@@ -1011,6 +1035,7 @@ new_mobile_replication = {
   "direction" = "oneWay"
   "error" = tostring(null)
   "filter" = null /* object */
+  "forward_local_only" = false
   "id" = "<mobile_replication_id>"
   "mappings" = toset(null) /* of object */
   "mobile_sync_mode" = "active"
@@ -1080,6 +1105,7 @@ new_replication = {
       "skip_restream" = false
     }
   }
+  "forward_local_only" = false
   "id" = "<replication_id>"
   "mappings" = toset([
     {
@@ -1176,7 +1202,7 @@ Terraform will perform the following actions:
         id                     = "<mobile_replication_id>"
       + reverse_replication_id = (known after apply)
       ~ status                 = "running" -> (known after apply)
-        # (12 unchanged attributes hidden)
+        # (13 unchanged attributes hidden)
     }
 
 Plan: 0 to add, 1 to change, 0 to destroy.
@@ -1192,7 +1218,7 @@ Changes to Outputs:
         id                     = "<mobile_replication_id>"
       + reverse_replication_id = (known after apply)
       ~ status                 = "running" -> (known after apply)
-        # (14 unchanged attributes hidden)
+        # (15 unchanged attributes hidden)
     }
 
 Do you want to perform these actions?
@@ -1236,6 +1262,7 @@ new_mobile_replication = {
   "direction" = "oneWay"
   "error" = tostring(null)
   "filter" = null /* object */
+  "forward_local_only" = false
   "id" = "<mobile_replication_id>"
   "mappings" = toset(null) /* of object */
   "mobile_sync_mode" = "active"
@@ -1305,6 +1332,7 @@ new_replication = {
       "skip_restream" = false
     }
   }
+  "forward_local_only" = false
   "id" = "<replication_id>"
   "mappings" = toset([
     {
@@ -1411,6 +1439,7 @@ Terraform will perform the following actions:
             } -> null
         } -> null
       - direction           = "oneWay" -> null
+      - forward_local_only  = false -> null
       - id                  = "<mobile_replication_id>" -> null
       - mobile_sync_mode    = "active" -> null
       - network_usage_limit = 0 -> null
@@ -1478,6 +1507,7 @@ Terraform will perform the following actions:
               - skip_restream = false -> null
             } -> null
         } -> null
+      - forward_local_only  = false -> null
       - id                  = "<replication_id>" -> null
       - mappings            = [
           - {
@@ -1570,6 +1600,7 @@ Changes to Outputs:
       - direction              = "oneWay"
       - error                  = null
       - filter                 = null
+      - forward_local_only     = false
       - id                     = "<mobile_replication_id>"
       - mappings               = null
       - mobile_sync_mode       = "active"
@@ -1639,6 +1670,7 @@ Changes to Outputs:
               - skip_restream = false
             }
         }
+      - forward_local_only     = false
       - id                     = "<replication_id>"
       - mappings               = [
           - {

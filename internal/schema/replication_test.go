@@ -175,7 +175,16 @@ func TestNewReplication(t *testing.T) {
 		assert.False(t, got.TargetDetails.IsNull())
 		assert.Equal(t, `"user-1"`, got.Audit.Attributes()["created_by"].String())
 		assert.Equal(t, ReplicationMobileSyncModeOff, got.MobileSyncMode.ValueString())
+		assert.Equal(t, types.BoolValue(false), got.ForwardLocalOnly, "a GET without forwardLocalOnly reads as false")
 		assert.Nil(t, got.ConflictLogging, "GET omits conflictLogging when it was never set")
+	})
+
+	t.Run("forwardLocalOnly from the API is mapped", func(t *testing.T) {
+		resp := testGetReplicationResponse()
+		resp.ForwardLocalOnly = true
+		got, err := NewReplication(ctx, resp, "org-1", "proj-1", "cluster-1", nil)
+		require.NoError(t, err)
+		assert.Equal(t, types.BoolValue(true), got.ForwardLocalOnly)
 	})
 
 	t.Run("error is null when the API reports none, and set when it reports one", func(t *testing.T) {

@@ -108,8 +108,9 @@ type Replication struct {
 	Mappings types.Set          `tfsdk:"mappings"`
 	Filter   *ReplicationFilter `tfsdk:"filter"`
 
-	MobileSyncMode  types.String                `tfsdk:"mobile_sync_mode"`
-	ConflictLogging *ReplicationConflictLogging `tfsdk:"conflict_logging"`
+	MobileSyncMode   types.String                `tfsdk:"mobile_sync_mode"`
+	ForwardLocalOnly types.Bool                  `tfsdk:"forward_local_only"`
+	ConflictLogging  *ReplicationConflictLogging `tfsdk:"conflict_logging"`
 
 	// ReverseReplicationId is only returned by the create job, so it is kept from prior state.
 	ReverseReplicationId types.String `tfsdk:"reverse_replication_id"`
@@ -336,6 +337,7 @@ func NewReplication(
 		Mappings:             mappings,
 		Filter:               newReplicationFilter(resp.Filter, prior.Filter),
 		MobileSyncMode:       types.StringValue(mobileSyncMode),
+		ForwardLocalOnly:     types.BoolValue(resp.ForwardLocalOnly),
 		ConflictLogging:      conflictLogging,
 		ReverseReplicationId: reverseReplicationId,
 		Status:               types.StringValue(string(resp.Status)),

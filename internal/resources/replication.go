@@ -106,6 +106,10 @@ func (r *Replication) ValidateConfig(ctx context.Context, req resource.ValidateC
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("mappings"), &mappings)...)
 	var conflictLogging types.Object
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("conflict_logging"), &conflictLogging)...)
+	var mobileSyncMode types.String
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("mobile_sync_mode"), &mobileSyncMode)...)
+	var forwardLocalOnly types.Bool
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("forward_local_only"), &forwardLocalOnly)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -132,6 +136,14 @@ func (r *Replication) ValidateConfig(ctx context.Context, req resource.ValidateC
 			path.Root("target").AtName("bucket"),
 			"Invalid Bucket ID",
 			bucketIdErrorMessage("target.bucket")+" For an external target, set target.type = \"external\" and use the bucket name.",
+		)
+	}
+
+	if forwardLocalOnly.ValueBool() && mobileSyncMode.ValueString() == providerschema.ReplicationMobileSyncModeActive {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("forward_local_only"),
+			"Invalid Replication Configuration",
+			"forward_local_only = true cannot be used with mobile_sync_mode = \"active\". Set one of them back to its default.",
 		)
 	}
 
@@ -757,6 +769,10 @@ func createReplicationRequest(ctx context.Context, plan providerschema.Replicati
 	if plan.MobileSyncMode.ValueString() == providerschema.ReplicationMobileSyncModeActive {
 		request.MobileSyncMode = plan.MobileSyncMode.ValueStringPointer()
 	}
+	// The default false is not sent, so a create works on a cluster without the setting.
+	if plan.ForwardLocalOnly.ValueBool() {
+		request.ForwardLocalOnly = plan.ForwardLocalOnly.ValueBoolPointer()
+	}
 	if plan.Target != nil {
 		request.Target = replicationapi.CreateReplicationTarget{
 			Cluster: plan.Target.Cluster.ValueString(),
@@ -793,6 +809,13 @@ func updateReplicationRequest(ctx context.Context, plan, state providerschema.Re
 
 	if !plan.MobileSyncMode.IsUnknown() && !plan.MobileSyncMode.Equal(state.MobileSyncMode) {
 		request.MobileSyncMode = utils.StringPointerIfKnown(plan.MobileSyncMode)
+	}
+
+	// A null state value (from a provider version without the attribute) counts as false, so an
+	// unchanged default is never sent to a cluster without the setting.
+	if !plan.ForwardLocalOnly.IsUnknown() && !plan.ForwardLocalOnly.IsNull() &&
+		plan.ForwardLocalOnly.ValueBool() != state.ForwardLocalOnly.ValueBool() {
+		request.ForwardLocalOnly = plan.ForwardLocalOnly.ValueBoolPointer()
 	}
 
 	if !conflictLoggingEqual(plan.ConflictLogging, state.ConflictLogging) {

@@ -80,6 +80,7 @@ func TestAccReplicationResource(t *testing.T) {
 					resource.TestCheckResourceAttr(testAccReplicationReference, "direction", "oneWay"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "priority", "high"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "network_usage_limit", "0"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "forward_local_only", "false"),
 					resource.TestCheckNoResourceAttr(testAccReplicationReference, "reverse_replication_id"),
 					resource.TestCheckNoResourceAttr(testAccReplicationReference, "mappings.#"),
 					resource.TestCheckNoResourceAttr(testAccReplicationReference, "filter.%"),
@@ -360,6 +361,96 @@ func TestAccReplicationResourceMobileSyncModeUpdateNeedsECCV(t *testing.T) {
 	})
 }
 
+// TestAccReplicationResourceForwardLocalOnly turns forward_local_only on and off. Capella does not turn
+// on cross cluster versioning for it, so the replication is first created with mobile_sync_mode =
+// "active", which does, and then set back to off, because the two settings cannot be used together.
+func TestAccReplicationResourceForwardLocalOnly(t *testing.T) {
+	requireForwardLocalOnlyServerVersion(t)
+	requireReplicationAnchor(t)
+	buckets := newReplicationTestBuckets(false)
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		CheckDestroy:             testAccCheckReplicationClustersHealthy(),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: testAccPreConfigWaitForReplicationClusters(t),
+				Config:    testAccReplicationBucketsConfig(buckets),
+				Check:     testAccCheckReplicationClustersHealthy(),
+			},
+			{
+				Config: testAccReplicationConfig(buckets, replicationMobileActive),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					// A create can leave both clusters in the Peering state. Wait before the post-apply refresh.
+					testAccCheckReplicationClustersHealthy(),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "mobile_sync_mode", "active"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "forward_local_only", "false"),
+					testAccCheckReplicationBucketsECCV(t),
+				),
+			},
+			{
+				Config: testAccReplicationConfig(buckets, ""),
+				Check:  resource.TestCheckResourceAttr(testAccReplicationReference, "mobile_sync_mode", "off"),
+			},
+			{
+				Config: testAccReplicationConfig(buckets, replicationForwardLocalOnly),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(testAccReplicationReference, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(testAccReplicationReference, "forward_local_only", "true"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "mobile_sync_mode", "off"),
+				),
+			},
+			testAccReplicationImportStep(),
+			{
+				Config: testAccReplicationConfig(buckets, ""),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(testAccReplicationReference, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.TestCheckResourceAttr(testAccReplicationReference, "forward_local_only", "false"),
+			},
+		},
+	})
+}
+
+// TestAccReplicationResourceForwardLocalOnlyNeedsECCV checks that turning on forward_local_only fails
+// while cross cluster versioning is off on the buckets.
+func TestAccReplicationResourceForwardLocalOnlyNeedsECCV(t *testing.T) {
+	requireForwardLocalOnlyServerVersion(t)
+	requireReplicationAnchor(t)
+	buckets := newReplicationTestBuckets(false)
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		CheckDestroy:             testAccCheckReplicationClustersHealthy(),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: testAccPreConfigWaitForReplicationClusters(t),
+				Config:    testAccReplicationBucketsConfig(buckets),
+				Check:     testAccCheckReplicationClustersHealthy(),
+			},
+			{
+				Config: testAccReplicationConfig(buckets, ""),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					// A create can leave both clusters in the Peering state. Wait before the post-apply refresh.
+					testAccCheckReplicationClustersHealthy(),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "forward_local_only", "false"),
+				),
+			},
+			{
+				Config: testAccReplicationConfig(buckets, replicationForwardLocalOnly),
+				// Terraform wraps long error messages, so the pattern allows any white space between the words.
+				ExpectError: regexp.MustCompile(`cross\s+cluster\s+versioning\s+to\s+be\s+enabled\s+on\s+the\s+source\s+bucket`),
+			},
+		},
+	})
+}
+
 // TestAccReplicationResourceConflictLogging creates a replication with conflict logging and every rule
 // state, imports it, disables it, and removes it. It needs Couchbase Server 8.0 or later.
 func TestAccReplicationResourceConflictLogging(t *testing.T) {
@@ -447,6 +538,11 @@ func TestAccReplicationResourceInvalidConfig(t *testing.T) {
 				PlanOnly: true,
 				// Terraform wraps long error messages, so the pattern allows any white space between the words.
 				ExpectError: regexp.MustCompile(`must\s+set\s+both\s+bucket\s+and\s+collection,\s+or\s+neither`),
+			},
+			{
+				Config:      testAccReplicationPlanOnlyConfig(replicationForwardLocalOnlyWithMobile),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`forward_local_only\s+=\s+true\s+cannot\s+be\s+used\s+with\s+mobile_sync_mode\s+=\s+"active"`),
 			},
 			{
 				Config:      testAccReplicationPlanOnlyConfig(replicationNetworkUsageLimitAboveMax),
@@ -672,6 +768,17 @@ func requireConflictLoggingServerVersion(t *testing.T) {
 	major, _, _ := strings.Cut(globalServerVersion, ".")
 	if version, err := strconv.Atoi(major); err != nil || version < 8 {
 		t.Skipf("conflict logging needs Couchbase Server 8.0 or later, and TF_VAR_server_version is %q", globalServerVersion)
+	}
+}
+
+// requireForwardLocalOnlyServerVersion skips a test below Couchbase Server 8.0. forward_local_only needs
+// 8.0.3 or later, but TF_VAR_server_version has no patch level, so an 8.0 cluster older than 8.0.3
+// fails the test instead of skipping it.
+func requireForwardLocalOnlyServerVersion(t *testing.T) {
+	t.Helper()
+	major, _, _ := strings.Cut(globalServerVersion, ".")
+	if version, err := strconv.Atoi(major); err != nil || version < 8 {
+		t.Skipf("forward_local_only needs Couchbase Server 8.0.3 or later, and TF_VAR_server_version is %q", globalServerVersion)
 	}
 }
 
@@ -1122,6 +1229,20 @@ const (
 
 	replicationMobileActive = `
   mobile_sync_mode = "active"
+`
+
+	replicationForwardLocalOnly = `
+  forward_local_only = true
+`
+
+	replicationForwardLocalOnlyWithMobile = `
+  source_bucket = "c291cmNl"
+  target = {
+    cluster = "ffffffff-aaaa-1414-eeee-000000000000"
+    bucket  = "dGFyZ2V0"
+  }
+  mobile_sync_mode   = "active"
+  forward_local_only = true
 `
 
 	replicationConflictLogging = `

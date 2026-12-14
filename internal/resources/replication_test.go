@@ -825,6 +825,56 @@ func TestReplicationValidateConfig(t *testing.T) {
 	}
 }
 
+func TestReplicationValidateConfigForwardLocalOnly(t *testing.T) {
+	ctx := context.Background()
+
+	tests := []struct {
+		name             string
+		forwardLocalOnly types.Bool
+		mobileSyncMode   types.String
+		wantErr          bool
+	}{
+		{name: "true with mobile sync mode left out is valid", forwardLocalOnly: types.BoolValue(true), mobileSyncMode: types.StringNull()},
+		{name: "true with mobile sync mode off is valid", forwardLocalOnly: types.BoolValue(true),
+			mobileSyncMode: types.StringValue(providerschema.ReplicationMobileSyncModeOff)},
+		{name: "false with mobile sync mode active is valid", forwardLocalOnly: types.BoolValue(false),
+			mobileSyncMode: types.StringValue(providerschema.ReplicationMobileSyncModeActive)},
+		{name: "true with mobile sync mode active is rejected", forwardLocalOnly: types.BoolValue(true),
+			mobileSyncMode: types.StringValue(providerschema.ReplicationMobileSyncModeActive), wantErr: true},
+		{name: "unknown forward local only is checked later", forwardLocalOnly: types.BoolUnknown(),
+			mobileSyncMode: types.StringValue(providerschema.ReplicationMobileSyncModeActive)},
+		{name: "unknown mobile sync mode is checked later", forwardLocalOnly: types.BoolValue(true), mobileSyncMode: types.StringUnknown()},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			model := emptyReplicationModel()
+			model.OrganizationId = types.StringValue(testOrgID)
+			model.ProjectId = types.StringValue(testProjectID)
+			model.ClusterId = types.StringValue(testClusterID)
+			model.SourceBucket = types.StringValue("c291cmNl")
+			model.Target = &providerschema.ReplicationTarget{
+				Cluster: types.StringValue("cluster-2"), Bucket: types.StringValue("dGVzdA=="), Type: types.StringNull(),
+			}
+			model.ForwardLocalOnly = tt.forwardLocalOnly
+			model.MobileSyncMode = tt.mobileSyncMode
+
+			raw := replicationStateFrom(t, ctx, model).Raw
+			req := resource.ValidateConfigRequest{Config: tfsdk.Config{Schema: ReplicationSchema(), Raw: raw}}
+			resp := resource.ValidateConfigResponse{}
+
+			(&Replication{}).ValidateConfig(ctx, req, &resp)
+
+			if !tt.wantErr {
+				assertNoDiags(t, resp.Diagnostics)
+				return
+			}
+			require.Len(t, resp.Diagnostics.Errors(), 1)
+			assert.Contains(t, resp.Diagnostics.Errors()[0].Detail(), `forward_local_only = true cannot be used with mobile_sync_mode = "active"`)
+		})
+	}
+}
+
 func TestReplicationValidateConfigConflictLogging(t *testing.T) {
 	ctx := context.Background()
 	ruleType := types.ObjectType{AttrTypes: providerschema.ReplicationLoggingRule{}.AttributeTypes()}
@@ -1240,6 +1290,7 @@ func testReplicationRequestModel(t *testing.T) providerschema.Replication {
 		Priority:          types.StringValue("medium"),
 		NetworkUsageLimit: types.Int64Value(0),
 		MobileSyncMode:    types.StringValue(providerschema.ReplicationMobileSyncModeOff),
+		ForwardLocalOnly:  types.BoolValue(false),
 		Mappings:          testScopeMappingsSet(t, "sales", "orders"),
 		Filter: &providerschema.ReplicationFilter{
 			DocumentExcludeOptions: allFalseDocumentExcludeOptions(),
@@ -1295,6 +1346,11 @@ func TestCreateReplicationRequestMobileSyncModeAndConflictLogging(t *testing.T) 
 			change: func(plan *providerschema.Replication) { plan.ConflictLogging = testConflictLogging() },
 			want:   map[string]string{"conflictLogging": testConflictLoggingJSON},
 		},
+		{
+			name:   "forward local only true is sent",
+			change: func(plan *providerschema.Replication) { plan.ForwardLocalOnly = types.BoolValue(true) },
+			want:   map[string]string{"forwardLocalOnly": `true`},
+		},
 	}
 
 	for _, tt := range tests {
@@ -1310,7 +1366,7 @@ func TestCreateReplicationRequestMobileSyncModeAndConflictLogging(t *testing.T) 
 			var fields map[string]json.RawMessage
 			require.NoError(t, json.Unmarshal(body, &fields))
 
-			for _, key := range []string{"mobileSyncMode", "conflictLogging"} {
+			for _, key := range []string{"mobileSyncMode", "conflictLogging", "forwardLocalOnly"} {
 				want, ok := tt.want[key]
 				if !ok {
 					assert.NotContains(t, fields, key)
@@ -1411,6 +1467,23 @@ func TestUpdateReplicationRequest(t *testing.T) {
 			want:   `{"priority": "medium", "networkUsageLimit": 0, "mobileSyncMode": "off"}`,
 		},
 		{
+			name:   "changed forward local only is sent",
+			change: func(plan *providerschema.Replication) { plan.ForwardLocalOnly = types.BoolValue(true) },
+			want:   `{"priority": "medium", "networkUsageLimit": 0, "forwardLocalOnly": true}`,
+		},
+		{
+			name:        "forward local only set back to false is sent",
+			changeState: func(state *providerschema.Replication) { state.ForwardLocalOnly = types.BoolValue(true) },
+			change:      func(*providerschema.Replication) {},
+			want:        `{"priority": "medium", "networkUsageLimit": 0, "forwardLocalOnly": false}`,
+		},
+		{
+			name:        "false with no value in state is not sent",
+			changeState: func(state *providerschema.Replication) { state.ForwardLocalOnly = types.BoolNull() },
+			change:      func(*providerschema.Replication) {},
+			want:        `{"priority": "medium", "networkUsageLimit": 0}`,
+		},
+		{
 			name:   "added conflict logging sends the full configuration",
 			change: func(plan *providerschema.Replication) { plan.ConflictLogging = testConflictLogging() },
 			want:   `{"priority": "medium", "networkUsageLimit": 0, "conflictLogging": ` + testConflictLoggingJSON + `}`,
@@ -1448,6 +1521,15 @@ func TestUpdateReplicationRequest(t *testing.T) {
 				plan.Priority = types.StringValue("low")
 				plan.MobileSyncMode = types.StringValue(providerschema.ReplicationMobileSyncModeActive)
 				plan.ConflictLogging = testConflictLogging()
+			},
+			want: `{"priority": "low", "networkUsageLimit": 0}`,
+		},
+		{
+			name:        "changed priority does not send the unchanged forward local only",
+			changeState: func(state *providerschema.Replication) { state.ForwardLocalOnly = types.BoolValue(true) },
+			change: func(plan *providerschema.Replication) {
+				plan.Priority = types.StringValue("low")
+				plan.ForwardLocalOnly = types.BoolValue(true)
 			},
 			want: `{"priority": "low", "networkUsageLimit": 0}`,
 		},

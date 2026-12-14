@@ -34,6 +34,7 @@ type ReplicationData struct {
 	Mappings          types.Set                   `tfsdk:"mappings"`
 	Filter            *ReplicationDataFilter      `tfsdk:"filter"`
 	MobileSyncMode    types.String                `tfsdk:"mobile_sync_mode"`
+	ForwardLocalOnly  types.Bool                  `tfsdk:"forward_local_only"`
 	ConflictLogging   *ReplicationConflictLogging `tfsdk:"conflict_logging"`
 
 	Status        types.String `tfsdk:"status"`
@@ -80,6 +81,7 @@ func NewReplicationData(
 		Mappings:          replication.Mappings,
 		Filter:            newReplicationDataFilter(replication.Filter),
 		MobileSyncMode:    replication.MobileSyncMode,
+		ForwardLocalOnly:  replication.ForwardLocalOnly,
 		ConflictLogging:   replication.ConflictLogging,
 		Status:            replication.Status,
 		ChangesLeft:       replication.ChangesLeft,

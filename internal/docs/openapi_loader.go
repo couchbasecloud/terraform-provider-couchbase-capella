@@ -598,6 +598,8 @@ func isTableRow(line string) bool {
 // Handles:
 //   - Unordered lists: -, *, +
 //   - Ordered lists: 1., 2., 3., 42., etc.
+//
+// An unordered marker is followed by a space, so a line that starts with bold text (**Warning:**) is kept.
 func removeListMarkers(line string) string {
 	line = strings.TrimSpace(line)
 	if line == "" {
@@ -605,7 +607,7 @@ func removeListMarkers(line string) string {
 	}
 
 	// Remove unordered list markers (-, *, +)
-	if len(line) > 0 && isListMarker(line[0]) {
+	if isListMarker(line[0]) && (len(line) == 1 || line[1] == ' ' || line[1] == '\t') {
 		line = strings.TrimSpace(line[1:])
 		return line
 	}

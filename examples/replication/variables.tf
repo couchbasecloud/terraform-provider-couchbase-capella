@@ -34,6 +34,7 @@ variable "replication" {
     direction           = optional(string)
     priority            = optional(string)
     network_usage_limit = optional(number)
+    forward_local_only  = optional(bool)
   })
   default = {}
 }

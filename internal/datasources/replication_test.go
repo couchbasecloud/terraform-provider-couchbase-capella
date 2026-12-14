@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
@@ -140,6 +141,7 @@ func TestReplicationRead(t *testing.T) {
 			Expressions: &providerschema.ReplicationDataFilterExpressions{RegEx: types.StringValue("^a")},
 		}, got.Filter)
 		assert.Equal(t, "active", got.MobileSyncMode.ValueString())
+		assert.Equal(t, types.BoolValue(false), got.ForwardLocalOnly, "a GET without forwardLocalOnly reads as false")
 		require.NotNil(t, got.ConflictLogging)
 		assert.Equal(t, "bG9ncw==", got.ConflictLogging.Bucket.ValueString())
 		assert.True(t, got.ConflictLogging.LoggingRules.Elements()["sales.orders"].IsNull(), "a null rule stays null")
@@ -149,6 +151,18 @@ func TestReplicationRead(t *testing.T) {
 		assert.False(t, got.SourceDetails.IsNull())
 		assert.False(t, got.TargetDetails.IsNull())
 		assert.False(t, got.Audit.IsNull())
+	})
+
+	t.Run("forwardLocalOnly from the API is written", func(t *testing.T) {
+		body := strings.Replace(testReplicationGetBody, `"mobileSyncMode": "active",`,
+			`"mobileSyncMode": "off", "forwardLocalOnly": true,`, 1)
+		resp := readReplication(t, newReplicationTestData(t, http.StatusOK, body))
+		require.False(t, resp.Diagnostics.HasError(), "%v", resp.Diagnostics.Errors())
+
+		var got providerschema.ReplicationData
+		require.False(t, resp.State.Get(context.Background(), &got).HasError())
+		assert.Equal(t, types.BoolValue(true), got.ForwardLocalOnly)
+		assert.Equal(t, "off", got.MobileSyncMode.ValueString())
 	})
 
 	t.Run("a missing replication is an error that explains which cluster to use", func(t *testing.T) {

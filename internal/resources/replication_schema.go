@@ -141,6 +141,8 @@ func ReplicationSchema() schema.Schema {
 	capellaschema.AddAttr(attrs, "mobile_sync_mode", replicationBuilder, mobileSyncMode)
 	mobileSyncMode.MarkdownDescription = capellaschema.ReplicationMobileSyncModeDescription
 
+	capellaschema.AddAttr(attrs, "forward_local_only", replicationBuilder, boolDefaultAttribute(false, optional, computed))
+
 	conflictLogging := conflictLoggingAttribute()
 	capellaschema.AddAttr(attrs, "conflict_logging", replicationBuilder, conflictLogging)
 	conflictLogging.MarkdownDescription = capellaschema.ReplicationConflictLoggingDescription

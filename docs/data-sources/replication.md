@@ -58,6 +58,8 @@ resource "couchbase-capella_replication_activation_status" "pause_existing_repli
  - **Default**: `oneWay`
 - `error` (String) - The error message if the replication has failed.
 - `filter` (Attributes) - Filter contains the replication settings which are passed to the Couchbase server API while creating a replication. (see [below for nested schema](#nestedatt--filter))
+- `forward_local_only` (Boolean) - If true, the replication sends only the mutations that originated on the source bucket. Mutations that reached the source bucket by replication from another bucket are not sent on. Defaults to false when omitted on create; omitting it on update leaves the current value unchanged. **Warning:** only use this in a full-mesh, active-active topology where every replication in the mesh has identical filter settings. Any other topology, or mismatched filters, can cause permanent data loss. Requires Couchbase Server 8.0.3 or later and cross cluster versioning on both the source and the target bucket. It cannot be combined with mobileSyncMode set to active. On a two-way replication it applies to both directions.
+ - **Default**: `false`
 - `mappings` (Attributes Set) - Defines mappings from source to target scopes and collections. This field is only required if you are replicating specific scopes and collections. Note: If the collections array is empty or omitted, it implies all collections under that scope would be replicated. (see [below for nested schema](#nestedatt--mappings))
 - `mobile_sync_mode` (String) - `active` when App Services can run on both the source and the target, else `off`.
 - `network_usage_limit` (Number) - Network usage limit in MiB per second. 0 means unlimited. The maximum is 1000000.
