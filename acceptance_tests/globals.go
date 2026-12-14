@@ -29,7 +29,7 @@ var (
 	// these global variables are set by setup().
 	globalProjectId      string
 	globalClusterId      string
-	globalClusterName    = "tf_acc_test_cluster_common"
+	globalClusterName    = withRunTag("tf_acc_test_cluster_common")
 	globalBucketName     = "default"
 	globalScopeName      = "_default"
 	globalCollectionName = "_default"
@@ -42,7 +42,7 @@ var (
 	globalMetadataBucketId   string
 
 	globalAppServiceId       string
-	globalAppServiceName     = "tf_acc_test_app_service_common"
+	globalAppServiceName     = withRunTag("tf_acc_test_app_service_common")
 	globalAppEndpointName    = "tf_acc_test_app_endpoint_common"
 	globalAppEndpointCreated bool
 	globalProjectCreated     bool
@@ -59,10 +59,22 @@ var (
 	// kept separate from the global cluster to avoid rebalance contention with app service tests.
 	dmClusterId      string
 	dmClusterCreated bool
-	dmClusterName    = "tf_acc_test_cluster_dm"
+	dmClusterName    = withRunTag("tf_acc_test_cluster_dm")
 	dmBucketId       string
 	dmBucketCreated  bool
 	dmBucketName     = "default"
+
+	// replicationAnchorId is a twoWay replication between two extra buckets on the global and DM clusters.
+	// It keeps the network link between the clusters for the whole run.
+	replicationAnchorId             string
+	replicationAnchorCreated        bool
+	replicationAnchorSourceBucketId string
+	replicationAnchorTargetBucketId string
+
+	// The anchor bucket names are these prefixes plus a random suffix. The suffix stops a clash with
+	// buckets that a stopped run left behind. The prefix makes such buckets easy to find and delete.
+	replicationAnchorSourceBucketPrefix = "tf_acc_repl_anchor_src_"
+	replicationAnchorTargetBucketPrefix = "tf_acc_repl_anchor_tgt_"
 
 	appEndpointClusterId          string
 	appEndpointClusterName        string
@@ -93,6 +105,8 @@ var (
 	globalOIDCBucketName              = "tf_acc_oidc_bkt"
 	globalDefaultOIDCEndpointName     = "tf_acc_test_doidc_endpoint"
 	globalDefaultOIDCBucketName       = "tf_acc_doidc_bkt"
+	globalOIDCIdEndpointName          = "tf_acc_test_oidcid_endpoint"
+	globalOIDCIdBucketName            = "tf_acc_oidcid_bkt"
 	appEndpointActivationEndpointName = "tf_acc_test_activation_endpoint"
 	appEndpointActivationBucketName   = "tf_acc_activation_bkt"
 	appEndpointLoggingEndpointName    = "tf_acc_test_logging_endpoint"

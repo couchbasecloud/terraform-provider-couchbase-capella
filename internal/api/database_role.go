@@ -32,8 +32,9 @@ type GetDatabaseRoleResponse struct {
 
 // UpdateDatabaseRoleRequest represents the PUT request body for updating a database role.
 type UpdateDatabaseRoleRequest struct {
-	// Description is the updated description for the database user role.
-	Description string `json:"description,omitempty"`
+	// Description is the updated description for the database user role. nil keeps the
+	// current description; a pointer to "" clears it.
+	Description *string `json:"description,omitempty"`
 
 	// Access describes the updated access information of the database user role.
 	Access []Access `json:"access"`

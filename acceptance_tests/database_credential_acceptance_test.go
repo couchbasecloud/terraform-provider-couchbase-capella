@@ -157,6 +157,36 @@ func TestAccDatabaseCredentialAccessAndUserRolesConflict(t *testing.T) {
 	})
 }
 
+// TestAccDatabaseCredentialEmptyPrivileges verifies that an access entry with
+// `privileges = []` is rejected at plan time instead of by the API with a 422.
+func TestAccDatabaseCredentialEmptyPrivileges(t *testing.T) {
+	resourceName := randomStringWithPrefix("tf_acc_database_credential_")
+
+	resource.ParallelTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		Steps: []resource.TestStep{
+			{
+				Config: fmt.Sprintf(`
+				%[1]s
+
+				resource "couchbase-capella_database_credential" "%[5]s" {
+					name            = "%[5]s"
+					organization_id = "%[2]s"
+					project_id      = "%[3]s"
+					cluster_id      = "%[4]s"
+					access = [
+						{
+							privileges = []
+						},
+					]
+				}
+				`, globalProviderBlock, globalOrgId, globalProjectId, globalClusterId, resourceName),
+				ExpectError: regexp.MustCompile(`(?s)privileges.*must contain at least 1`),
+			},
+		},
+	})
+}
+
 // TestAccDatabaseCredentialNeitherAccessNorUserRoles verifies that omitting both
 // access and user_roles is rejected at plan time by the exactly-one-of schema validator.
 func TestAccDatabaseCredentialNeitherAccessNorUserRoles(t *testing.T) {

@@ -17,6 +17,11 @@ jobs:
         with:
           path: ~/go/pkg/mod
           key: cache-${{ github.run_id }}
+      # The unit tests that use resource.UnitTest need the Terraform CLI. Without this step they download it in each run.
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.14.9
+          terraform_wrapper: false
       - name: Vet
         run: make vet
       - name: Test

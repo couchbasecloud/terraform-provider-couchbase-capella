@@ -1,0 +1,1 @@
+terraform import couchbase-capella_app_service_audit_logging.new_app_service_audit_logging app_service_id=<app_service_id>,cluster_id=<cluster_id>,project_id=<project_id>,organization_id=<organization_id>

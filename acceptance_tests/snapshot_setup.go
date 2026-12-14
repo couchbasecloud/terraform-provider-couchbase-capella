@@ -22,8 +22,10 @@ var (
 	snapshotClusterCreated bool
 	snapshotClusterErr     error
 
-	// Serializes tests that trigger snapshot restores; Capella allows only one restore per cluster.
-	cloudSnapshotRestoreMu sync.Mutex
+	// Serializes tests that use the snapshot cluster. Capella allows only one
+	// restore per cluster and rejects concurrent on-demand snapshot creates
+	// with 429.
+	cloudSnapshotClusterMu sync.Mutex
 )
 
 // ensureSnapshotCluster lazily provisions a dedicated cluster used by the
@@ -72,7 +74,7 @@ func findSnapshotClusterByName(ctx context.Context, client *api.Client, name str
 }
 
 func createSnapshotClusterAndWait(ctx context.Context, client *api.Client) (string, bool, error) {
-	const clusterName = "tf_acc_test_cluster_snapshot"
+	clusterName := withRunTag("tf_acc_test_cluster_snapshot")
 
 	// Reuse an existing cluster with this name to avoid duplicates from leaked runs.
 	if existing, err := findSnapshotClusterByName(ctx, client, clusterName); err != nil {

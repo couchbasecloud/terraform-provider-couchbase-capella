@@ -130,9 +130,8 @@ func TestAccDatabaseRoleBucketLevelAccess(t *testing.T) {
 // isWildcardOnlyResourcesSchema. If that suppression regresses, the post-apply plan
 // stops being empty and this test fails rather than the drift reaching a user.
 //
-// No import step: on import there is no prior state to reconcile against, so the wildcard
-// the API supplies is kept and ImportStateVerify would compare it against the null the
-// original apply stored. See the note in the summary for AV-141821/AV-141822 follow-up.
+// The import step covers AV-141827: with no prior state, Read still drops the wildcard,
+// so the imported state matches the null the original apply stored.
 func TestAccDatabaseRoleGlobalPrivilege(t *testing.T) {
 	resourceName := randomStringWithPrefix("tf_acc_db_role_global_")
 	resourceReference := "couchbase-capella_database_role." + resourceName
@@ -162,6 +161,12 @@ func TestAccDatabaseRoleGlobalPrivilege(t *testing.T) {
 			{
 				Config:   testAccDatabaseRoleConfigAccess(resourceName, resourceName, "cluster level", accessHCL),
 				PlanOnly: true,
+			},
+			{
+				ResourceName:      resourceReference,
+				ImportStateIdFunc: generateDatabaseRoleImportId(resourceReference),
+				ImportState:       true,
+				ImportStateVerify: true,
 			},
 		},
 	})
@@ -436,9 +441,9 @@ func TestAccDatabaseRoleNameRequiresReplace(t *testing.T) {
 	})
 }
 
-// TestAccDatabaseRoleDescriptionLifecycle covers description being set, changed and
-// dropped. description is Optional+Computed, so removing it from config leaves the last
-// known value in state rather than clearing it.
+// TestAccDatabaseRoleDescriptionLifecycle covers description being set, changed, dropped
+// and cleared. description is Optional+Computed, so removing it from config keeps the last
+// value; description = "" is how it is cleared (AV-142505).
 func TestAccDatabaseRoleDescriptionLifecycle(t *testing.T) {
 	resourceName := randomStringWithPrefix("tf_acc_db_role_desc_")
 	resourceReference := "couchbase-capella_database_role." + resourceName
@@ -465,8 +470,20 @@ func TestAccDatabaseRoleDescriptionLifecycle(t *testing.T) {
 				Config: testAccDatabaseRoleConfigAccess(resourceName, resourceName, "", accessCollectionLevel("dataRead")),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					testAccExistsDatabaseRoleResource(t, resourceReference),
-					resource.TestCheckResourceAttrSet(resourceReference, "description"),
+					resource.TestCheckResourceAttr(resourceReference, "description", "second description"),
 				),
+			},
+			{
+				Config: testAccDatabaseRoleConfigExplicitDescription(resourceName, "", accessCollectionLevel("dataRead")),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					testAccExistsDatabaseRoleResource(t, resourceReference),
+					resource.TestCheckResourceAttr(resourceReference, "description", ""),
+					resource.TestCheckResourceAttr(resourceReference, "access.#", "1"),
+				),
+			},
+			{
+				Config:   testAccDatabaseRoleConfigExplicitDescription(resourceName, "", accessCollectionLevel("dataRead")),
+				PlanOnly: true,
 			},
 		},
 	})
@@ -488,6 +505,85 @@ func TestAccDatabaseRoleDeletedOutOfBand(t *testing.T) {
 				Check:              testAccDatabaseRoleDeleteOOB(resourceReference),
 				ExpectNonEmptyPlan: true,
 			},
+		},
+	})
+}
+
+// TestAccDatabaseRoleAccessRegroupedByAPI covers access shapes the V4 API returns
+// grouped differently from the config: it sorts entries by resource, merges entries
+// on the same resource and splits an entry listing several buckets. Read must keep
+// the configured shape when the grants match, or the plan never settles.
+// A second bucket is created so two real buckets exist. The shared bucket's name
+// depends on the cluster, so the two are listed in reverse sort order, never the API's.
+func TestAccDatabaseRoleAccessRegroupedByAPI(t *testing.T) {
+	resourceName := randomStringWithPrefix("tf_acc_role_regroup_")
+	resourceReference := "couchbase-capella_database_role." + resourceName
+	bucketName := randomStringWithPrefix("tfaccrolebucket")
+
+	config := func(accessHCL string) string {
+		return testAccDatabaseRoleConfigAccess(resourceName, resourceName, "", accessHCL) + fmt.Sprintf(`
+resource "couchbase-capella_bucket" %[4]q {
+  organization_id = %[1]q
+  project_id      = %[2]q
+  cluster_id      = %[3]q
+  name            = %[4]q
+}
+`, globalOrgId, globalProjectId, globalClusterId, bucketName)
+	}
+	newBucket := "couchbase-capella_bucket." + bucketName + ".name"
+
+	// AV-140027: the same privilege on two buckets, in reverse sort order.
+	first, second := newBucket, fmt.Sprintf("%q", globalBucketName)
+	firstName, secondName := bucketName, globalBucketName
+	if bucketName < globalBucketName {
+		first, second = second, first
+		firstName, secondName = secondName, firstName
+	}
+	twoEntries := config(fmt.Sprintf(`[
+    { privileges = ["dataRead"], resources = { buckets = [{ name = %[1]s }] } },
+    { privileges = ["dataRead"], resources = { buckets = [{ name = %[2]s }] } },
+  ]`, first, second))
+	// One entry listing two buckets, which the API returns as two entries.
+	oneEntryTwoBuckets := config(fmt.Sprintf(`[
+    { privileges = ["dataRead"], resources = { buckets = [{ name = %[1]s }, { name = %[2]q }] } },
+  ]`, newBucket, globalBucketName))
+	// AV-141825: two entries on the same bucket, which the API merges into one.
+	sameBucket := config(fmt.Sprintf(`[
+    { privileges = ["dataRead"], resources = { buckets = [{ name = %[1]q }] } },
+    { privileges = ["viewsReader"], resources = { buckets = [{ name = %[1]q }] } },
+  ]`, globalBucketName))
+
+	resource.ParallelTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		CheckDestroy:             testAccCheckDatabaseRoleDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: twoEntries,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					testAccExistsDatabaseRoleResource(t, resourceReference),
+					resource.TestCheckResourceAttr(resourceReference, "access.#", "2"),
+					resource.TestCheckResourceAttr(resourceReference, "access.0.resources.buckets.0.name", firstName),
+					resource.TestCheckResourceAttr(resourceReference, "access.1.resources.buckets.0.name", secondName),
+				),
+			},
+			{Config: twoEntries, PlanOnly: true},
+			{
+				Config: oneEntryTwoBuckets,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceReference, "access.#", "1"),
+					resource.TestCheckResourceAttr(resourceReference, "access.0.resources.buckets.#", "2"),
+				),
+			},
+			{Config: oneEntryTwoBuckets, PlanOnly: true},
+			{
+				Config: sameBucket,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceReference, "access.#", "2"),
+					resource.TestCheckResourceAttr(resourceReference, "access.0.privileges.0", "dataRead"),
+					resource.TestCheckResourceAttr(resourceReference, "access.1.privileges.0", "viewsReader"),
+				),
+			},
+			{Config: sameBucket, PlanOnly: true},
 		},
 	})
 }
@@ -515,6 +611,23 @@ resource "couchbase-capella_database_role" %[2]q {
   access = %[8]s
 }
 `, globalProviderBlock, resourceName, globalOrgId, globalProjectId, globalClusterId, roleName, descBlock, accessHCL)
+}
+
+// testAccDatabaseRoleConfigExplicitDescription always writes the description attribute,
+// even when empty, unlike testAccDatabaseRoleConfigAccess which omits it.
+func testAccDatabaseRoleConfigExplicitDescription(resourceName, description, accessHCL string) string {
+	return fmt.Sprintf(`
+%[1]s
+
+resource "couchbase-capella_database_role" %[2]q {
+  organization_id = %[3]q
+  project_id      = %[4]q
+  cluster_id      = %[5]q
+  name            = %[2]q
+  description     = %[6]q
+  access          = %[7]s
+}
+`, globalProviderBlock, resourceName, globalOrgId, globalProjectId, globalClusterId, description, accessHCL)
 }
 
 // accessCollectionLevel grants privilege at bucket -> scope -> collection, the deepest
