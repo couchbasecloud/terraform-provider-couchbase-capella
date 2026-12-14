@@ -162,7 +162,7 @@ func (a *AppServicesBlockedCidr) refreshBlockedCidr(ctx context.Context, organiz
 		audit := providerschema.NewCouchbaseAuditData(blockedCidr.Audit)
 		auditObj, diags := types.ObjectValueFrom(ctx, audit.AttributeTypes(), audit)
 		if diags.HasError() {
-			return nil, fmt.Errorf("%s: %v", errors.ErrUnableToConvertAuditData, diags.Errors())
+			return nil, fmt.Errorf("%w: %v", errors.ErrUnableToConvertAuditData, diags.Errors())
 		}
 
 		state := providerschema.AppServiceCIDR{
