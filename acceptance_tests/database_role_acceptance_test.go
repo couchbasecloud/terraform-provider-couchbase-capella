@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 
 	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/api"
@@ -126,15 +127,22 @@ func TestAccDatabaseRoleResourceWithScopedAccess(t *testing.T) {
 	})
 }
 
-// TestAccDatabaseRoleResourceWithCatalogAndCredentialAccess_AV_151816 tests create, update, revoke and
+// TestAccDatabaseRoleResourceWithCatalogAndCredentialAccess tests create, update, revoke and
 // import of a role granting external catalog and credential privileges. It needs a Couchbase Server 8.5
-// cluster and an existing external credential whose ID is set in ACC_EXTERNAL_CREDENTIAL_ID.
-func TestAccDatabaseRoleResourceWithCatalogAndCredentialAccess_AV_151816(t *testing.T) {
-	t.Skip("AV-151816: catalogs and credentials are internal API fields; unskip once they are public")
+// cluster and an existing external credential whose ID is set in ACC_EXTERNAL_CREDENTIAL_ID. When
+// ACC_EXTERNAL_CATALOG_NAME names an existing catalog, the catalogs are also changed from "*" to it.
+func TestAccDatabaseRoleResourceWithCatalogAndCredentialAccess(t *testing.T) {
+	skipUnlessCatalogAccessEnabled(t)
 
 	credentialID := os.Getenv("ACC_EXTERNAL_CREDENTIAL_ID")
 	if credentialID == "" {
 		t.Skip("ACC_EXTERNAL_CREDENTIAL_ID is not set")
+	}
+
+	// Without a named catalog the update keeps "*", so only the credential revoke is exercised.
+	updatedCatalog := os.Getenv("ACC_EXTERNAL_CATALOG_NAME")
+	if updatedCatalog == "" {
+		updatedCatalog = "*"
 	}
 
 	resourceName := randomStringWithPrefix("tf_acc_db_role_")
@@ -153,20 +161,94 @@ func TestAccDatabaseRoleResourceWithCatalogAndCredentialAccess_AV_151816(t *test
 					resource.TestCheckResourceAttr(resourceReference, "access.1.resources.credentials.0", credentialID),
 				),
 			},
+			// Import has no prior state to realign entry order against, so the two
+			// entries are compared order-independently (AV-143880).
 			{
-				ResourceName:      resourceReference,
-				ImportStateIdFunc: generateDatabaseRoleImportId(resourceReference),
-				ImportState:       true,
-				ImportStateVerify: true,
+				ResourceName:            resourceReference,
+				ImportStateIdFunc:       generateDatabaseRoleImportId(resourceReference),
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"access"},
+				ImportStateCheck: checkImportedAccess(
+					accessShape{
+						privileges: []string{"externalCatalogSelect"},
+						catalogs:   []string{"*"},
+					},
+					accessShape{
+						privileges:  []string{"credentialConsumer"},
+						credentials: []string{credentialID},
+					},
+				),
 			},
-			// Update: change the catalogs and revoke the credential grant.
+			// Update: change the catalogs and keep the credential grant.
 			{
-				Config: testAccDatabaseRoleResourceConfigWithCatalogAccess(resourceName, `["catalog-1"]`, ""),
+				Config: testAccDatabaseRoleResourceConfigWithCatalogAccess(resourceName, fmt.Sprintf("[%q]", updatedCatalog), credentialID),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					testAccExistsDatabaseRoleResource(t, resourceReference),
+					resource.TestCheckResourceAttr(resourceReference, "access.#", "2"),
+					resource.TestCheckResourceAttr(resourceReference, "access.0.resources.catalogs.#", "1"),
+					resource.TestCheckResourceAttr(resourceReference, "access.0.resources.catalogs.0", updatedCatalog),
+					resource.TestCheckResourceAttr(resourceReference, "access.1.resources.credentials.0", credentialID),
+				),
+			},
+			// Update: revoke the credential grant.
+			{
+				Config: testAccDatabaseRoleResourceConfigWithCatalogAccess(resourceName, fmt.Sprintf("[%q]", updatedCatalog), ""),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					testAccExistsDatabaseRoleResource(t, resourceReference),
 					resource.TestCheckResourceAttr(resourceReference, "access.#", "1"),
-					resource.TestCheckResourceAttr(resourceReference, "access.0.resources.catalogs.0", "catalog-1"),
+					resource.TestCheckResourceAttr(resourceReference, "access.0.resources.catalogs.0", updatedCatalog),
 					resource.TestCheckNoResourceAttr(resourceReference, "access.0.resources.credentials"),
+				),
+			},
+		},
+	})
+}
+
+// TestAccDatabaseRoleCatalogDriftDetected checks that a catalog changed outside
+// Terraform is detected on refresh and reverted on apply (AV-155813). It needs a
+// Couchbase Server 8.5 cluster and an existing catalog named in ACC_EXTERNAL_CATALOG_NAME.
+func TestAccDatabaseRoleCatalogDriftDetected(t *testing.T) {
+	skipUnlessCatalogAccessEnabled(t)
+
+	catalogName := os.Getenv("ACC_EXTERNAL_CATALOG_NAME")
+	if catalogName == "" || catalogName == "*" {
+		t.Skip("ACC_EXTERNAL_CATALOG_NAME is not set to a named catalog")
+	}
+
+	resourceName := randomStringWithPrefix("tf_acc_role_catdrift_")
+	resourceReference := "couchbase-capella_database_role." + resourceName
+	config := testAccDatabaseRoleResourceConfigWithCatalogAccess(resourceName, `["*"]`, "")
+
+	resource.ParallelTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		CheckDestroy:             testAccCheckDatabaseRoleDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: config,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					testAccExistsDatabaseRoleResource(t, resourceReference),
+					resource.TestCheckResourceAttr(resourceReference, "access.0.resources.catalogs.0", "*"),
+					// Same privilege, different catalog: the flattened grants alone cannot tell them apart.
+					testAccDatabaseRoleUpdateAccessOOB(resourceReference, []api.Access{{
+						Privileges: []string{"externalCatalogSelect"},
+						Resources:  &api.AccessibleResources{Catalogs: []string{catalogName}},
+					}}),
+				),
+				ExpectNonEmptyPlan: true,
+			},
+			// Refresh must surface the out-of-band catalog and plan to revert it.
+			{
+				Config: config,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(resourceReference, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceReference, "access.#", "1"),
+					resource.TestCheckResourceAttr(resourceReference, "access.0.resources.catalogs.#", "1"),
+					resource.TestCheckResourceAttr(resourceReference, "access.0.resources.catalogs.0", "*"),
 				),
 			},
 		},
@@ -287,7 +369,7 @@ func testAccDatabaseRoleResourceConfigWithScopedAccess(resourceName string) stri
 		globalBucketName, globalScopeName, globalCollectionName)
 }
 
-// testAccDatabaseRoleResourceConfigWithCatalogAccess grants externalCatalogRead on catalogs, and
+// testAccDatabaseRoleResourceConfigWithCatalogAccess grants externalCatalogSelect on catalogs, and
 // credentialConsumer on credentialID when it is not empty.
 func testAccDatabaseRoleResourceConfigWithCatalogAccess(resourceName, catalogs, credentialID string) string {
 	credentialAccess := ""
@@ -310,7 +392,7 @@ func testAccDatabaseRoleResourceConfigWithCatalogAccess(resourceName, catalogs, 
 		name            = "%[2]s"
 		access = [
 			{
-				privileges = ["externalCatalogRead"]
+				privileges = ["externalCatalogSelect"]
 				resources = {
 					catalogs = %[6]s
 				}
