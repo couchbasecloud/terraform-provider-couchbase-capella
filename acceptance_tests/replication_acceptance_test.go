@@ -265,7 +265,7 @@ func TestAccReplicationResourceKeyFilter(t *testing.T) {
 				Check:     testAccCheckReplicationClustersHealthy(),
 			},
 			{
-				Config: testAccReplicationConfig(buckets, fmt.Sprintf(replicationKeyFilter, "true")) + testAccReplicationDataSourceConfig(),
+				Config: testAccReplicationConfig(buckets, fmt.Sprintf(replicationKeyFilter, "true")),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					// A create can leave both clusters in the Peering state. Wait before the post-apply refresh.
 					testAccCheckReplicationClustersHealthy(),
@@ -274,6 +274,12 @@ func TestAccReplicationResourceKeyFilter(t *testing.T) {
 					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.expressions.reg_ex", "REGEXP_CONTAINS(META().id, '^order')"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.expressions.apply_to_deletions", "true"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.expressions.apply_to_expirations", "true"),
+				),
+			},
+			{
+				// The data source fails while a cluster is not healthy, so it is read only after the wait above.
+				Config: testAccReplicationConfig(buckets, fmt.Sprintf(replicationKeyFilter, "true")) + testAccReplicationDataSourceConfig(),
+				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(testAccReplicationDataSourceReference, "filter.expressions.apply_to_deletions", "true"),
 					resource.TestCheckResourceAttr(testAccReplicationDataSourceReference, "filter.expressions.apply_to_expirations", "true"),
 					testAccCheckReplicationDataSourceMatchesResource(
@@ -463,12 +469,19 @@ func TestAccReplicationResourceForwardLocalOnly(t *testing.T) {
 			},
 			{
 				PreConfig: testAccPreConfigWaitForReplicationClusters(t),
-				Config:    testAccReplicationConfig(buckets, replicationForwardLocalOnly) + testAccReplicationDataSourceConfig(),
+				Config:    testAccReplicationConfig(buckets, replicationForwardLocalOnly),
 				Check: resource.ComposeAggregateTestCheckFunc(
+					// A create can leave both clusters in the Peering state. Wait before the post-apply refresh.
 					testAccCheckReplicationClustersHealthy(),
 					resource.TestCheckResourceAttrSet(testAccReplicationReference, "id"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "forward_local_only", "true"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "mobile_sync_mode", "off"),
+				),
+			},
+			{
+				// The data source fails while a cluster is not healthy, so it is read only after the wait above.
+				Config: testAccReplicationConfig(buckets, replicationForwardLocalOnly) + testAccReplicationDataSourceConfig(),
+				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(testAccReplicationDataSourceReference, "forward_local_only", "true"),
 					testAccCheckReplicationDataSourceMatchesResource("id", "forward_local_only", "mobile_sync_mode"),
 				),
