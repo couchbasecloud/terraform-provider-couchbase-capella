@@ -463,12 +463,19 @@ func TestAccReplicationResourceForwardLocalOnly(t *testing.T) {
 			},
 			{
 				PreConfig: testAccPreConfigWaitForReplicationClusters(t),
-				Config:    testAccReplicationConfig(buckets, replicationForwardLocalOnly) + testAccReplicationDataSourceConfig(),
+				Config:    testAccReplicationConfig(buckets, replicationForwardLocalOnly),
 				Check: resource.ComposeAggregateTestCheckFunc(
+					// A create can leave both clusters in the Peering state. Wait before the post-apply refresh.
 					testAccCheckReplicationClustersHealthy(),
 					resource.TestCheckResourceAttrSet(testAccReplicationReference, "id"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "forward_local_only", "true"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "mobile_sync_mode", "off"),
+				),
+			},
+			{
+				// The data source fails while a cluster is not healthy, so it is read only after the wait above.
+				Config: testAccReplicationConfig(buckets, replicationForwardLocalOnly) + testAccReplicationDataSourceConfig(),
+				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(testAccReplicationDataSourceReference, "forward_local_only", "true"),
 					testAccCheckReplicationDataSourceMatchesResource("id", "forward_local_only", "mobile_sync_mode"),
 				),
