@@ -265,7 +265,7 @@ func TestAccReplicationResourceKeyFilter(t *testing.T) {
 				Check:     testAccCheckReplicationClustersHealthy(),
 			},
 			{
-				Config: testAccReplicationConfig(buckets, fmt.Sprintf(replicationKeyFilter, "true")),
+				Config: testAccReplicationConfig(buckets, fmt.Sprintf(replicationKeyFilter, "true")) + testAccReplicationDataSourceConfig(),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					// A create can leave both clusters in the Peering state. Wait before the post-apply refresh.
 					testAccCheckReplicationClustersHealthy(),
@@ -274,6 +274,15 @@ func TestAccReplicationResourceKeyFilter(t *testing.T) {
 					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.expressions.reg_ex", "REGEXP_CONTAINS(META().id, '^order')"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.expressions.apply_to_deletions", "true"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.expressions.apply_to_expirations", "true"),
+					resource.TestCheckResourceAttr(testAccReplicationDataSourceReference, "filter.expressions.apply_to_deletions", "true"),
+					resource.TestCheckResourceAttr(testAccReplicationDataSourceReference, "filter.expressions.apply_to_expirations", "true"),
+					testAccCheckReplicationDataSourceMatchesResource(
+						"filter.document_exclude_options.deletion",
+						"filter.document_exclude_options.expiration",
+						"filter.expressions.reg_ex",
+						"filter.expressions.apply_to_deletions",
+						"filter.expressions.apply_to_expirations",
+					),
 				),
 			},
 			testAccReplicationImportStep(),
