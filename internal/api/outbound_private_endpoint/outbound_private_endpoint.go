@@ -67,7 +67,6 @@ type GetOutboundPrivateEndpointResponse struct {
 	ProviderStatus     *string                `json:"providerStatus,omitempty"`
 	Hostname           *string                `json:"hostname,omitempty"`
 	IsCustomHostname   bool                   `json:"isCustomHostname"`
-	PrivateDnsEnabled  bool                   `json:"privateDnsEnabled"`
 	IpAddresses        []string               `json:"ipAddresses"`
 	ProviderConfig     *ProviderConfig        `json:"providerConfig,omitempty"`
 	Audit              api.CouchbaseAuditData `json:"audit"`

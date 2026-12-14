@@ -40,7 +40,6 @@ func OutboundPrivateEndpointsSchema() schema.Schema {
 	capellaschema.AddAttr(dataAttrs, "failure_reason", outboundPrivateEndpointsBuilder, computedString())
 	capellaschema.AddAttr(dataAttrs, "provider_status", outboundPrivateEndpointsBuilder, computedString())
 	capellaschema.AddAttr(dataAttrs, "is_custom_hostname", outboundPrivateEndpointsBuilder, computedBool())
-	capellaschema.AddAttr(dataAttrs, "private_dns_enabled", outboundPrivateEndpointsBuilder, computedBool())
 	capellaschema.AddAttr(dataAttrs, "ip_addresses", outboundPrivateEndpointsBuilder, computedStringList())
 
 	awsIpAddressAttrs := make(map[string]schema.Attribute)

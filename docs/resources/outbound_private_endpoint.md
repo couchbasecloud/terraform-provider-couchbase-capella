@@ -47,7 +47,6 @@ resource "couchbase-capella_outbound_private_endpoint" "new_outbound_private_end
 - `id` (String) The ID of this resource.
 - `ip_addresses` (List of String)
 - `is_custom_hostname` (Boolean)
-- `private_dns_enabled` (Boolean)
 - `provider_config` (Attributes) (see [below for nested schema](#nestedatt--provider_config))
 - `provider_endpoint_id` (String)
 - `provider_status` (String)
