@@ -95,7 +95,6 @@ data "couchbase-capella_outbound_private_endpoints" "test" {
 		"providerStatus": "available",
 		"hostname": "cng.acme.example.com",
 		"isCustomHostname": true,
-		"privateDnsEnabled": true,
 		"ipAddresses": ["10.0.4.21"],
 		"providerConfig": {"aws": {
 			"regionalDnsName": "vpce-0a1b2c3d4e5f67890-abcd1234.vpce-svc-0123456789abcdef0.us-east-1.vpce.amazonaws.com",
@@ -115,7 +114,6 @@ data "couchbase-capella_outbound_private_endpoints" "test" {
 		"status": "failed",
 		"failureReason": "serviceNotFound",
 		"isCustomHostname": false,
-		"privateDnsEnabled": false,
 		"audit": {"createdBy": "u1", "createdAt": "2026-09-29T10:00:00Z", "modifiedBy": "u1", "modifiedAt": "2026-09-29T10:00:00Z", "version": 1}
 	}`
 
@@ -151,7 +149,6 @@ data "couchbase-capella_outbound_private_endpoints" "test" {
 				tfresource.TestCheckResourceAttr(opesDataSource, "data.0.provider_status", "available"),
 				tfresource.TestCheckResourceAttr(opesDataSource, "data.0.hostname", "cng.acme.example.com"),
 				tfresource.TestCheckResourceAttr(opesDataSource, "data.0.is_custom_hostname", "true"),
-				tfresource.TestCheckResourceAttr(opesDataSource, "data.0.private_dns_enabled", "true"),
 				tfresource.TestCheckResourceAttr(opesDataSource, "data.0.ip_addresses.#", "1"),
 				tfresource.TestCheckResourceAttr(opesDataSource, "data.0.ip_addresses.0", "10.0.4.21"),
 				tfresource.TestCheckResourceAttr(opesDataSource, "data.0.provider_config.aws.regional_dns_name",
@@ -175,7 +172,6 @@ data "couchbase-capella_outbound_private_endpoints" "test" {
 				tfresource.TestCheckNoResourceAttr(opesDataSource, "data.1.provider_endpoint_id"),
 				tfresource.TestCheckNoResourceAttr(opesDataSource, "data.1.provider_status"),
 				tfresource.TestCheckResourceAttr(opesDataSource, "data.1.is_custom_hostname", "false"),
-				tfresource.TestCheckResourceAttr(opesDataSource, "data.1.private_dns_enabled", "false"),
 				tfresource.TestCheckResourceAttr(opesDataSource, "data.1.ip_addresses.#", "0"),
 				tfresource.TestCheckNoResourceAttr(opesDataSource, "data.1.provider_config.aws.regional_dns_name"),
 				tfresource.TestCheckResourceAttr(opesDataSource, "data.1.audit.version", "1"),

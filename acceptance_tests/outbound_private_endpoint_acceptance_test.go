@@ -129,12 +129,6 @@ func TestAccOutboundPrivateEndpointResourceCustomHostname(t *testing.T) {
 					testAccOutboundPrivateEndpointCommonChecks(resourceReference, env, name),
 					resource.TestCheckResourceAttr(resourceReference, "hostname", hostname),
 					resource.TestCheckResourceAttr(resourceReference, "is_custom_hostname", "true"),
-					// A service that accepts each connection itself leaves create at pendingAcceptance,
-					// and AWS only turns private DNS on once the endpoint is available.
-					testAccOutboundPrivateEndpointByStatus(resourceReference,
-						resource.TestCheckResourceAttr(resourceReference, "private_dns_enabled", "false"),
-						resource.TestCheckResourceAttr(resourceReference, "private_dns_enabled", "true"),
-					),
 				),
 			},
 			{
@@ -242,7 +236,7 @@ func testAccOutboundPrivateEndpointCommonChecks(resourceReference string, env ou
 // outboundPrivateEndpointImportVerifyIgnore are the fields that can change between create and
 // import without Terraform doing anything: the service accepting the connection moves them.
 var outboundPrivateEndpointImportVerifyIgnore = []string{
-	"status", "provider_status", "ip_addresses", "provider_config", "private_dns_enabled",
+	"status", "provider_status", "ip_addresses", "provider_config",
 	"audit.modified_at", "audit.modified_by", "audit.version",
 }
 
@@ -286,13 +280,12 @@ func testAccOutboundPrivateEndpointByStatus(resourceReference string, pending, l
 }
 
 // testAccOutboundPrivateEndpointAssignedHostnameChecks asserts an endpoint created without a
-// hostname: Capella assigns one and private DNS stays off.
+// hostname: it gets an assigned one.
 func testAccOutboundPrivateEndpointAssignedHostnameChecks(resourceReference string, env outboundPrivateEndpointEnv, name string) resource.TestCheckFunc {
 	return resource.ComposeAggregateTestCheckFunc(
 		testAccOutboundPrivateEndpointCommonChecks(resourceReference, env, name),
 		resource.TestCheckResourceAttrSet(resourceReference, "hostname"),
 		resource.TestCheckResourceAttr(resourceReference, "is_custom_hostname", "false"),
-		resource.TestCheckResourceAttr(resourceReference, "private_dns_enabled", "false"),
 	)
 }
 

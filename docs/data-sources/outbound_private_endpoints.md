@@ -49,7 +49,6 @@ Read-Only:
 - `is_custom_hostname` (Boolean)
 - `name` (String)
 - `organization_id` (String)
-- `private_dns_enabled` (Boolean)
 - `project_id` (String)
 - `provider_config` (Attributes) (see [below for nested schema](#nestedatt--data--provider_config))
 - `provider_endpoint_id` (String)

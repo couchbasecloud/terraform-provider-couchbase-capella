@@ -45,7 +45,6 @@ Changes to Outputs:
               + is_custom_hostname   = true
               + name                 = "cng-prod"
               + organization_id      = "ffffffff-aaaa-1414-eeee-000000000000"
-              + private_dns_enabled  = true
               + project_id           = "ffffffff-aaaa-1414-eeee-000000000000"
               + provider_config      = {
                   + aws = {
@@ -113,7 +112,6 @@ Changes to Outputs:
               + is_custom_hostname   = true
               + name                 = "cng-prod"
               + organization_id      = "ffffffff-aaaa-1414-eeee-000000000000"
-              + private_dns_enabled  = true
               + project_id           = "ffffffff-aaaa-1414-eeee-000000000000"
               + provider_config      = {
                   + aws = {

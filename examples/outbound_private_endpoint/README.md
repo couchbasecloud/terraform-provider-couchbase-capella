@@ -20,10 +20,10 @@ Set `hostname` to use your own name, or leave it out to have one assigned. Eithe
 
 | Cloud | Your own `hostname` | Left out |
 |-------|---------------------|----------|
-| AWS | Must equal the service's verified private DNS name, or sit under it when that name is a wildcard. Capella turns on private DNS once the connection is accepted. | AWS assigns the endpoint's regional DNS name. `private_dns_enabled` stays `false`. |
+| AWS | Must equal the service's verified private DNS name, or sit under it when that name is a wildcard. Capella turns on private DNS once the connection is accepted. | AWS assigns the endpoint's regional DNS name, without private DNS. |
 | GCP and Azure | Any fully-qualified domain name. Capella creates a private DNS zone and record for it in the cluster's network. | Capella assigns a name under `outbound-pe.couchbasecloud.com`, served the same way. |
 
-On GCP and Azure the hostname only resolves inside the cluster's network, and `private_dns_enabled` reads `true` once Capella has written the zone and record. A hostname you set under `outbound-pe.couchbasecloud.com` is refused.
+On GCP and Azure the hostname only resolves inside the cluster's network, once the endpoint reads `linked`. A hostname you set under `outbound-pe.couchbasecloud.com` is refused.
 
 To run, configure your Couchbase Capella provider as described in README in the root of this project.
 
@@ -68,7 +68,6 @@ Terraform will perform the following actions:
       + is_custom_hostname   = (known after apply)
       + name                 = "cng-prod"
       + organization_id      = "ffffffff-aaaa-1414-eeee-000000000000"
-      + private_dns_enabled  = (known after apply)
       + project_id           = "ffffffff-aaaa-1414-eeee-000000000000"
       + provider_config      = (known after apply)
       + provider_endpoint_id = (known after apply)
@@ -92,7 +91,6 @@ Changes to Outputs:
       + is_custom_hostname   = (known after apply)
       + name                 = "cng-prod"
       + organization_id      = "ffffffff-aaaa-1414-eeee-000000000000"
-      + private_dns_enabled  = (known after apply)
       + project_id           = "ffffffff-aaaa-1414-eeee-000000000000"
       + provider_config      = (known after apply)
       + provider_endpoint_id = (known after apply)
@@ -146,7 +144,6 @@ new_outbound_private_endpoint = {
   "is_custom_hostname" = true
   "name" = "cng-prod"
   "organization_id" = "ffffffff-aaaa-1414-eeee-000000000000"
-  "private_dns_enabled" = false
   "project_id" = "ffffffff-aaaa-1414-eeee-000000000000"
   "provider_config" = {
     "aws" = {
@@ -212,7 +209,6 @@ last "terraform apply" which may have affected this plan:
           + "10.0.5.37",
         ]
         name                 = "cng-prod"
-      ~ private_dns_enabled  = false -> true
       ~ provider_config      = {
           ~ aws = {
               ~ ip_addresses       = [
@@ -252,7 +248,6 @@ Changes to Outputs:
           + "10.0.5.37",
         ]
         name                 = "cng-prod"
-      ~ private_dns_enabled  = false -> true
       ~ provider_config      = {
           ~ aws = {
               ~ ip_addresses       = [
@@ -362,7 +357,6 @@ Terraform will perform the following actions:
           - "10.0.5.37",
         ] -> (known after apply)
       ~ name                 = "cng-prod" -> "cng-prod-east"
-      ~ private_dns_enabled  = true -> (known after apply)
       ~ provider_config      = {
           ~ aws = {
               ~ availability_zones = [
@@ -405,7 +399,6 @@ Changes to Outputs:
           - "10.0.5.37",
         ] -> (known after apply)
       ~ name                 = "cng-prod" -> "cng-prod-east"
-      ~ private_dns_enabled  = true -> (known after apply)
       ~ provider_config      = {
           - aws = {
               - availability_zones = [
@@ -460,7 +453,6 @@ new_outbound_private_endpoint = {
   "is_custom_hostname" = true
   "name" = "cng-prod-east"
   "organization_id" = "ffffffff-aaaa-1414-eeee-000000000000"
-  "private_dns_enabled" = true
   "project_id" = "ffffffff-aaaa-1414-eeee-000000000000"
   "provider_config" = {
     "aws" = {

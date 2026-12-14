@@ -31,7 +31,6 @@ type OutboundPrivateEndpoint struct {
 	FailureReason      types.String `tfsdk:"failure_reason"`
 	ProviderStatus     types.String `tfsdk:"provider_status"`
 	IsCustomHostname   types.Bool   `tfsdk:"is_custom_hostname"`
-	PrivateDnsEnabled  types.Bool   `tfsdk:"private_dns_enabled"`
 	IpAddresses        types.List   `tfsdk:"ip_addresses"`
 	ProviderConfig     types.Object `tfsdk:"provider_config"`
 	Audit              types.Object `tfsdk:"audit"`
@@ -154,7 +153,6 @@ func NewOutboundPrivateEndpoint(
 		FailureReason:      types.StringPointerValue(endpoint.FailureReason),
 		ProviderStatus:     types.StringPointerValue(endpoint.ProviderStatus),
 		IsCustomHostname:   types.BoolValue(endpoint.IsCustomHostname),
-		PrivateDnsEnabled:  types.BoolValue(endpoint.PrivateDnsEnabled),
 		IpAddresses:        ipAddresses,
 		ProviderConfig:     providerConfig,
 		Audit:              auditObject,

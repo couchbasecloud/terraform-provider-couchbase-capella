@@ -183,7 +183,7 @@ func testAccOutboundPrivateEndpointsCountFrom(dataReference string, before *int,
 // outboundPrivateEndpointMovingAttributes change on their own when the service accepts the
 // connection, so they're only compared when the resource and the list saw the same status.
 var outboundPrivateEndpointMovingAttributes = []string{
-	"status", "provider_status", "ip_addresses", "provider_config", "private_dns_enabled", "audit.modified_",
+	"status", "provider_status", "ip_addresses", "provider_config", "audit.modified_",
 	"audit.version",
 }
 

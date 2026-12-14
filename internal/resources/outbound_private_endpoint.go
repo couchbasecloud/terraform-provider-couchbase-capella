@@ -456,7 +456,6 @@ func initialOutboundPrivateEndpointState(plan providerschema.OutboundPrivateEndp
 	plan.FailureReason = types.StringNull()
 	plan.ProviderStatus = types.StringNull()
 	plan.IsCustomHostname = types.BoolValue(!plan.Hostname.IsNull())
-	plan.PrivateDnsEnabled = types.BoolNull()
 	plan.IpAddresses = types.ListNull(types.StringType)
 	plan.ProviderConfig = types.ObjectNull(providerschema.OutboundPrivateEndpointProviderConfig{}.AttributeTypes())
 	plan.Audit = types.ObjectNull(providerschema.CouchbaseAuditData{}.AttributeTypes())
