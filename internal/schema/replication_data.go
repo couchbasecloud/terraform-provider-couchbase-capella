@@ -10,7 +10,9 @@ import (
 
 // Fallback descriptions for the replication data source, where the resource text is about the config.
 const (
-	ReplicationDataMobileSyncModeDescription  = "\n - `active` when App Services can run on both the source and the target, else `off`."
+	ReplicationDataMobileSyncModeDescription   = "\n - `active` when App Services can run on both the source and the target, else `off`."
+	ReplicationDataForwardLocalOnlyDescription = "\n - True when the replication sends only the changes made on the source bucket. " +
+		"False when it does not, or when the API does not return the setting."
 	ReplicationDataConflictLoggingDescription = "\n - The conflict logging configuration. It is null when conflict logging is not set."
 	ReplicationDataDisabledDescription        = "\n - True when the configuration is kept, but conflicts are not logged."
 	ReplicationDataRuleBucketDescription      = "\n - The ID of the log bucket for this rule."
