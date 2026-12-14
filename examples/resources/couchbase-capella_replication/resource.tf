@@ -50,10 +50,14 @@ resource "couchbase-capella_replication" "mobile_replication" {
 
   mobile_sync_mode = "active"
 
+  # pause_threshold and monitor_duration_in_seconds pause the replication when conflicts arrive too
+  # fast. They need Couchbase Server 8.0.4 or later. Set both, or neither.
   conflict_logging = {
-    disabled   = false
-    bucket     = "Y29uZmxpY3Rsb2dz"
-    collection = "logs.default"
+    disabled                    = false
+    bucket                      = "Y29uZmxpY3Rsb2dz"
+    collection                  = "logs.default"
+    pause_threshold             = 1000
+    monitor_duration_in_seconds = 60
 
     logging_rules = {
       "inventory"       = { bucket = "Y29uZmxpY3Rsb2dz", collection = "logs.inventory" } # log to this target

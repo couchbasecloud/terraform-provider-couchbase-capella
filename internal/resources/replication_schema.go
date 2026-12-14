@@ -201,6 +201,12 @@ func conflictLoggingAttribute() *schema.SingleNestedAttribute {
 	capellaschema.AddAttr(conflictLoggingAttrs, "logging_rules", replicationBuilder, loggingRules)
 	loggingRules.MarkdownDescription = capellaschema.ReplicationLoggingRulesDescription
 
+	// The API keeps the stored pause values when a request leaves them out, so a value that is not
+	// configured is the one in state.
+	capellaschema.AddAttr(conflictLoggingAttrs, "pause_threshold", replicationBuilder, int64Attribute(optional, computed, useStateForUnknown))
+	capellaschema.AddAttr(conflictLoggingAttrs, "monitor_duration_in_seconds", replicationBuilder,
+		int64Attribute(optional, computed, useStateForUnknown))
+
 	return &schema.SingleNestedAttribute{
 		Optional:   true,
 		Attributes: conflictLoggingAttrs,

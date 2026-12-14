@@ -93,6 +93,10 @@ Read-Only:
 - `collection` (String) - The default log collection, as `scope.collection`. It can be empty only when `disabled` is true.
 - `disabled` (Boolean) - True when the configuration is kept, but conflicts are not logged.
 - `logging_rules` (Attributes Map) - Log targets for a source scope or `scope.collection`. A rule with `bucket` and `collection` logs there, `{}` logs to the default, and `null` does not log. (see [below for nested schema](#nestedatt--conflict_logging--logging_rules))
+- `monitor_duration_in_seconds` (Number) - The window, in seconds, over which conflicts are counted against pauseThreshold. 0 turns the check off, and is the default on create. Takes effect only while conflict logging is enabled. Set together with pauseThreshold.
+ - **Constraints**: Minimum: 0, Maximum: 2.592e+06
+- `pause_threshold` (Number) - The number of conflicts any one source cluster node can see within monitorDurationInSeconds before the replication is paused. 0 turns the check off, and is the default on create. Takes effect only while conflict logging is enabled. A paused replication stays paused until it is resumed with a POST to the replication's activationStatus endpoint. Set together with monitorDurationInSeconds.
+ - **Constraints**: Minimum: 0, Maximum: 2.147483647e+09
 
 <a id="nestedatt--conflict_logging--logging_rules"></a>
 ### Nested Schema for `conflict_logging.logging_rules`

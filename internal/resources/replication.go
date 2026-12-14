@@ -323,6 +323,8 @@ func validateConflictLoggingConfig(ctx context.Context, value types.Object, diag
 			fmt.Sprintf("conflict_logging.collection %q must be in the format \"scope.collection\".", conflictLogging.Collection.ValueString()))
 	}
 
+	validateConflictLoggingPauseConfig(conflictLogging, root, diags)
+
 	if conflictLogging.LoggingRules.IsNull() || conflictLogging.LoggingRules.IsUnknown() {
 		return
 	}
@@ -359,6 +361,30 @@ func validateConflictLoggingConfig(ctx context.Context, value types.Object, diag
 				fmt.Sprintf("conflict_logging.logging_rules[%q].collection %q must be in the format \"scope.collection\".",
 					namespace, rule.Collection.ValueString()))
 		}
+	}
+}
+
+// validateConflictLoggingPauseConfig checks the pause values the way the API does: both 0, or both
+// greater than 0. A value that is not set would be taken from state, so the two must be set together.
+func validateConflictLoggingPauseConfig(conflictLogging providerschema.ReplicationConflictLogging, root path.Path, diags *diag.Diagnostics) {
+	threshold, duration := conflictLogging.PauseThreshold, conflictLogging.MonitorDurationInSeconds
+	if threshold.IsUnknown() || duration.IsUnknown() || (threshold.IsNull() && duration.IsNull()) {
+		return
+	}
+
+	attribute := "monitor_duration_in_seconds"
+	if threshold.IsNull() || (duration.ValueInt64() > 0 && threshold.ValueInt64() <= 0) {
+		attribute = "pause_threshold"
+	}
+
+	switch {
+	case threshold.IsNull() || duration.IsNull():
+		diags.AddAttributeError(root.AtName(attribute), "Invalid Conflict Logging Configuration",
+			"Set conflict_logging.pause_threshold and conflict_logging.monitor_duration_in_seconds together, or neither.")
+	case (threshold.ValueInt64() > 0) != (duration.ValueInt64() > 0):
+		diags.AddAttributeError(root.AtName(attribute), "Invalid Conflict Logging Configuration",
+			"conflict_logging.pause_threshold and conflict_logging.monitor_duration_in_seconds must both be 0, "+
+				"or both be greater than 0. Set both to 0 to stop pausing.")
 	}
 }
 
@@ -858,8 +884,12 @@ func updateReplicationRequest(ctx context.Context, plan, state providerschema.Re
 	if !conflictLoggingEqual(plan.ConflictLogging, state.ConflictLogging) {
 		request.ConflictLogging = conflictLoggingRequest(plan.ConflictLogging)
 		if request.ConflictLogging == nil {
-			// An empty object clears the configuration.
+			// An empty object clears the configuration. It keeps the stored pause values.
 			request.ConflictLogging = &replicationapi.ConflictLogging{}
+		} else if state.ConflictLogging != nil && conflictLoggingPauseEqual(plan.ConflictLogging, state.ConflictLogging) {
+			// An omitted pause value keeps the stored one, so unchanged values are not sent.
+			request.ConflictLogging.PauseThreshold = nil
+			request.ConflictLogging.MonitorDurationInSeconds = nil
 		}
 	}
 
@@ -1014,16 +1044,26 @@ func filterExpressionsEqual(a, b *providerschema.ReplicationFilterExpressions) b
 
 // conflictLoggingRequest builds the conflictLogging field of a create or update request from the
 // conflict_logging block. It returns nil when there is no block.
+//
+// The pause values are sent only when both are known, which they are only when they are configured
+// or kept from state. A value that is not configured on create is unknown, so it is not sent, and a
+// cluster without the setting accepts the request.
 func conflictLoggingRequest(conflictLogging *providerschema.ReplicationConflictLogging) *replicationapi.ConflictLogging {
 	if conflictLogging == nil {
 		return nil
 	}
-	return &replicationapi.ConflictLogging{
+	request := &replicationapi.ConflictLogging{
 		Disabled:     utils.BoolPointerIfKnown(conflictLogging.Disabled),
 		Bucket:       utils.StringPointerIfKnown(conflictLogging.Bucket),
 		Collection:   utils.StringPointerIfKnown(conflictLogging.Collection),
 		LoggingRules: loggingRulesRequest(conflictLogging.LoggingRules),
 	}
+	threshold := utils.Int64PointerIfKnown(conflictLogging.PauseThreshold)
+	duration := utils.Int64PointerIfKnown(conflictLogging.MonitorDurationInSeconds)
+	if threshold != nil && duration != nil {
+		request.PauseThreshold, request.MonitorDurationInSeconds = threshold, duration
+	}
+	return request
 }
 
 // loggingRulesRequest builds the loggingRules field from the logging_rules map. A null rule is sent
@@ -1058,5 +1098,11 @@ func conflictLoggingEqual(a, b *providerschema.ReplicationConflictLogging) bool 
 		return a == nil && b == nil
 	}
 	return a.Disabled.Equal(b.Disabled) && a.Bucket.Equal(b.Bucket) &&
-		a.Collection.Equal(b.Collection) && a.LoggingRules.Equal(b.LoggingRules)
+		a.Collection.Equal(b.Collection) && a.LoggingRules.Equal(b.LoggingRules) &&
+		conflictLoggingPauseEqual(a, b)
+}
+
+// conflictLoggingPauseEqual reports whether two non-nil conflict_logging blocks have the same pause values.
+func conflictLoggingPauseEqual(a, b *providerschema.ReplicationConflictLogging) bool {
+	return a.PauseThreshold.Equal(b.PauseThreshold) && a.MonitorDurationInSeconds.Equal(b.MonitorDurationInSeconds)
 }

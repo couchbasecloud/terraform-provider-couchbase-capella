@@ -51,7 +51,12 @@ const ReplicationResourceDescription = "This resource allows you to manage an XD
 	"deletes the replication on both clusters. The next `terraform plan` then shows the replication as a new " +
 	"resource to create.\n\n" +
 	"**Two-way replications and App Services.** To create an App Service on either cluster of a `twoWay` " +
-	"replication, `mobile_sync_mode` must be `active`. Otherwise, Capella does not allow the App Service to be created."
+	"replication, `mobile_sync_mode` must be `active`. Otherwise, Capella does not allow the App Service to be created.\n\n" +
+	"**Pausing on conflicts.** `conflict_logging.pause_threshold` and `conflict_logging.monitor_duration_in_seconds` " +
+	"pause the replication when conflicts arrive too fast. Set them together. A value that is not set keeps its " +
+	"current value, and removing `conflict_logging` keeps both, so set both to 0 to stop pausing. A paused " +
+	"replication shows `status = \"paused\"` and stays paused until it is resumed, for example with " +
+	"`couchbase-capella_replication_activation_status`."
 
 // Descriptions for attributes that the published OpenAPI spec does not describe, describes for a
 // different object, or describes for API callers rather than Terraform users.
@@ -191,6 +196,10 @@ type ReplicationConflictLogging struct {
 	// LoggingRules is a map of ReplicationLoggingRule. A null element means "do not log", and an
 	// element with both fields null means "log to the default".
 	LoggingRules types.Map `tfsdk:"logging_rules"`
+
+	// PauseThreshold and MonitorDurationInSeconds are null when the API does not return them.
+	PauseThreshold           types.Int64 `tfsdk:"pause_threshold"`
+	MonitorDurationInSeconds types.Int64 `tfsdk:"monitor_duration_in_seconds"`
 }
 
 // ReplicationLoggingRule is one element of ReplicationConflictLogging.LoggingRules.
@@ -475,10 +484,12 @@ func newReplicationConflictLogging(conflictLogging *replicationapi.GetConflictLo
 	}
 
 	return &ReplicationConflictLogging{
-		Disabled:     types.BoolValue(conflictLogging.Disabled),
-		Bucket:       types.StringValue(conflictLogging.Bucket),
-		Collection:   types.StringValue(conflictLogging.Collection),
-		LoggingRules: rules,
+		Disabled:                 types.BoolValue(conflictLogging.Disabled),
+		Bucket:                   types.StringValue(conflictLogging.Bucket),
+		Collection:               types.StringValue(conflictLogging.Collection),
+		LoggingRules:             rules,
+		PauseThreshold:           types.Int64PointerValue(conflictLogging.PauseThreshold),
+		MonitorDurationInSeconds: types.Int64PointerValue(conflictLogging.MonitorDurationInSeconds),
 	}, nil
 }
 

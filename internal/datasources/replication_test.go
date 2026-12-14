@@ -149,6 +149,8 @@ func TestReplicationRead(t *testing.T) {
 		require.NotNil(t, got.ConflictLogging)
 		assert.Equal(t, "bG9ncw==", got.ConflictLogging.Bucket.ValueString())
 		assert.True(t, got.ConflictLogging.LoggingRules.Elements()["sales.orders"].IsNull(), "a null rule stays null")
+		assert.True(t, got.ConflictLogging.PauseThreshold.IsNull(), "a GET without pauseThreshold reads as null")
+		assert.True(t, got.ConflictLogging.MonitorDurationInSeconds.IsNull(), "a GET without monitorDurationInSeconds reads as null")
 		assert.Equal(t, "running", got.Status.ValueString())
 		assert.Equal(t, int64(5), got.ChangesLeft.ValueInt64())
 		assert.True(t, got.Error.IsNull())
@@ -183,6 +185,19 @@ func TestReplicationRead(t *testing.T) {
 			ApplyToDeletions:   types.BoolValue(true),
 			ApplyToExpirations: types.BoolValue(false),
 		}, got.Filter.Expressions)
+	})
+
+	t.Run("conflict logging pause values from the API are written", func(t *testing.T) {
+		body := strings.Replace(testReplicationGetBody, `"collection": "logs.default",`,
+			`"collection": "logs.default", "pauseThreshold": 1000, "monitorDurationInSeconds": 60,`, 1)
+		resp := readReplication(t, newReplicationTestData(t, http.StatusOK, body))
+		require.False(t, resp.Diagnostics.HasError(), "%v", resp.Diagnostics.Errors())
+
+		var got providerschema.ReplicationData
+		require.False(t, resp.State.Get(context.Background(), &got).HasError())
+		require.NotNil(t, got.ConflictLogging)
+		assert.Equal(t, types.Int64Value(1000), got.ConflictLogging.PauseThreshold)
+		assert.Equal(t, types.Int64Value(60), got.ConflictLogging.MonitorDurationInSeconds)
 	})
 
 	t.Run("a missing replication is an error that explains which cluster to use", func(t *testing.T) {

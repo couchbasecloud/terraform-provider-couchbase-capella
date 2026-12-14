@@ -284,6 +284,7 @@ func TestNewReplication(t *testing.T) {
 
 func TestNewReplicationConflictLogging(t *testing.T) {
 	bucket, collection := "bG9ncw==", "logs.inv"
+	threshold, duration := int64(1000), int64(60)
 	ruleType := types.ObjectType{AttrTypes: ReplicationLoggingRule{}.AttributeTypes()}
 
 	tests := []struct {
@@ -302,6 +303,23 @@ func TestNewReplicationConflictLogging(t *testing.T) {
 				Bucket:       types.StringValue(bucket),
 				Collection:   types.StringValue("logs.default"),
 				LoggingRules: types.MapNull(ruleType),
+				// GET omits the pause values when the API does not have them.
+				PauseThreshold:           types.Int64Null(),
+				MonitorDurationInSeconds: types.Int64Null(),
+			},
+		},
+		{
+			name: "pause values from the API are mapped, and missing ones are null",
+			api: &replicationapi.GetConflictLogging{
+				Bucket: bucket, Collection: "logs.default", PauseThreshold: &threshold, MonitorDurationInSeconds: &duration,
+			},
+			want: &ReplicationConflictLogging{
+				Disabled:                 types.BoolValue(false),
+				Bucket:                   types.StringValue(bucket),
+				Collection:               types.StringValue("logs.default"),
+				LoggingRules:             types.MapNull(ruleType),
+				PauseThreshold:           types.Int64Value(1000),
+				MonitorDurationInSeconds: types.Int64Value(60),
 			},
 		},
 		{

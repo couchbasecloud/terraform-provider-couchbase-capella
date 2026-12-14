@@ -144,6 +144,13 @@ type ConflictLogging struct {
 	// LoggingRules is keyed by a source scope or a source "scope.collection". A nil rule
 	// is sent as null and excludes the namespace from conflict logging.
 	LoggingRules map[string]*ConflictLoggingRule `json:"loggingRules,omitempty"`
+
+	// PauseThreshold and MonitorDurationInSeconds pause the replication when conflicts arrive too
+	// fast. Both are 0, or both are above 0; an omitted one counts as 0 when the other is sent. When
+	// both are omitted, the stored values are kept, including by an empty object that clears the
+	// rest of the configuration. A cluster without the setting rejects them with 412.
+	PauseThreshold           *int64 `json:"pauseThreshold,omitempty"`
+	MonitorDurationInSeconds *int64 `json:"monitorDurationInSeconds,omitempty"`
 }
 
 // ConflictLoggingRule is the log target for one source namespace. An empty rule logs to the
@@ -159,6 +166,10 @@ type GetConflictLogging struct {
 	Bucket       string                          `json:"bucket"`
 	Collection   string                          `json:"collection"`
 	LoggingRules map[string]*ConflictLoggingRule `json:"loggingRules"`
+
+	// PauseThreshold and MonitorDurationInSeconds are nil when the API does not return them.
+	PauseThreshold           *int64 `json:"pauseThreshold"`
+	MonitorDurationInSeconds *int64 `json:"monitorDurationInSeconds"`
 }
 
 // CreateReplicationAsyncResponse is the 202 response of an async create call.

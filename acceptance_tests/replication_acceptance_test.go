@@ -539,6 +539,8 @@ func TestAccReplicationResourceConflictLogging(t *testing.T) {
 					resource.TestCheckResourceAttrPair(testAccReplicationReference, "conflict_logging.logging_rules.inventory.bucket", "couchbase-capella_bucket.log", "id"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.logging_rules.inventory.collection", "logs.inventory"),
 					resource.TestCheckNoResourceAttr(testAccReplicationReference, "conflict_logging.logging_rules.sales.bucket"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.pause_threshold", "0"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.monitor_duration_in_seconds", "0"),
 				),
 			},
 			testAccReplicationImportStep(),
@@ -577,6 +579,62 @@ func TestAccReplicationResourceConflictLogging(t *testing.T) {
 	})
 }
 
+// TestAccReplicationResourceConflictLoggingPause sets the conflict pause values, imports, turns pausing
+// off with 0 and 0, and checks that leaving the values out keeps them. It needs Couchbase Server 8.0.4
+// or later.
+func TestAccReplicationResourceConflictLoggingPause(t *testing.T) {
+	requireConflictLoggingPauseServerVersion(t)
+	requireReplicationAnchor(t)
+	buckets := newReplicationTestBuckets(true)
+	buckets.log = randomStringWithPrefix("tf_acc_repl_log_")
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		CheckDestroy:             testAccCheckReplicationClustersHealthy(),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: testAccPreConfigWaitForReplicationClusters(t),
+				Config:    testAccReplicationBucketsConfig(buckets),
+				Check:     testAccCheckReplicationClustersHealthy(),
+			},
+			{
+				Config: testAccReplicationConfig(buckets, replicationMobileActive+fmt.Sprintf(replicationConflictLoggingPause, 1000, 60)),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					// A create can leave both clusters in the Peering state. Wait before the post-apply refresh.
+					testAccCheckReplicationClustersHealthy(),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.disabled", "false"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.pause_threshold", "1000"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.monitor_duration_in_seconds", "60"),
+				),
+			},
+			testAccReplicationImportStep(),
+			{
+				Config: testAccReplicationConfig(buckets, replicationMobileActive+fmt.Sprintf(replicationConflictLoggingPause, 0, 0)),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(testAccReplicationReference, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.pause_threshold", "0"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.monitor_duration_in_seconds", "0"),
+				),
+			},
+			{
+				// Values that are not set keep the ones in state, so there is nothing to change.
+				Config: testAccReplicationConfig(buckets, replicationMobileActive+fmt.Sprintf(replicationConflictLogging, "false")),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.pause_threshold", "0"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.monitor_duration_in_seconds", "0"),
+				),
+			},
+		},
+	})
+}
+
 // TestAccReplicationResourceInvalidConfig checks the plan-time validation. It makes no API call.
 func TestAccReplicationResourceInvalidConfig(t *testing.T) {
 	resource.ParallelTest(t, resource.TestCase{
@@ -607,6 +665,11 @@ func TestAccReplicationResourceInvalidConfig(t *testing.T) {
 				Config:      testAccReplicationPlanOnlyConfig(replicationKeyFilterWithoutDeletion),
 				PlanOnly:    true,
 				ExpectError: regexp.MustCompile(`apply_to_deletions\s+=\s+true\s+needs\s+filter.document_exclude_options.deletion\s+=\s+true`),
+			},
+			{
+				Config:      testAccReplicationPlanOnlyConfig(replicationConflictLoggingPauseHalf),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`must\s+both\s+be\s+0,\s+or\s+both\s+be\s+greater\s+than\s+0`),
 			},
 			{
 				Config:      testAccReplicationPlanOnlyConfig(replicationNetworkUsageLimitAboveMax),
@@ -832,6 +895,17 @@ func requireConflictLoggingServerVersion(t *testing.T) {
 	major, _, _ := strings.Cut(globalServerVersion, ".")
 	if version, err := strconv.Atoi(major); err != nil || version < 8 {
 		t.Skipf("conflict logging needs Couchbase Server 8.0 or later, and TF_VAR_server_version is %q", globalServerVersion)
+	}
+}
+
+// requireConflictLoggingPauseServerVersion skips a test below Couchbase Server 8.0. The pause values
+// need 8.0.4 or later, but TF_VAR_server_version has no patch level, so an 8.0 cluster older than
+// 8.0.4 fails the test instead of skipping it.
+func requireConflictLoggingPauseServerVersion(t *testing.T) {
+	t.Helper()
+	major, _, _ := strings.Cut(globalServerVersion, ".")
+	if version, err := strconv.Atoi(major); err != nil || version < 8 {
+		t.Skipf("conflict logging pause needs Couchbase Server 8.0.4 or later, and TF_VAR_server_version is %q", globalServerVersion)
 	}
 }
 
@@ -1367,6 +1441,46 @@ const (
     couchbase-capella_collection.log_default,
     couchbase-capella_collection.log_inventory,
   ]
+`
+
+	replicationConflictLoggingPause = `
+  conflict_logging = {
+    disabled                    = false
+    bucket                      = couchbase-capella_bucket.log.id
+    collection                  = "logs.default"
+    pause_threshold             = %d
+    monitor_duration_in_seconds = %d
+
+    logging_rules = {
+      "inventory"    = { bucket = couchbase-capella_bucket.log.id, collection = "logs.inventory" }
+      "sales"        = {}
+      "sales.orders" = null
+    }
+  }
+
+  depends_on = [
+    couchbase-capella_collection.source_orders,
+    couchbase-capella_collection.target_orders,
+    couchbase-capella_scope.source_inventory,
+    couchbase-capella_scope.target_inventory,
+    couchbase-capella_collection.log_default,
+    couchbase-capella_collection.log_inventory,
+  ]
+`
+
+	replicationConflictLoggingPauseHalf = `
+  source_bucket = "c291cmNl"
+  target = {
+    cluster = "ffffffff-aaaa-1414-eeee-000000000000"
+    bucket  = "dGFyZ2V0"
+  }
+  conflict_logging = {
+    disabled                    = false
+    bucket                      = "bG9ncw=="
+    collection                  = "logs.default"
+    pause_threshold             = 1000
+    monitor_duration_in_seconds = 0
+  }
 `
 
 	replicationConflictLoggingDisabledEmpty = `

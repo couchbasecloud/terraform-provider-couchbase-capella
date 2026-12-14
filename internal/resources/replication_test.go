@@ -13,6 +13,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/objectplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
@@ -444,6 +445,22 @@ func TestReplicationSchemaKeepsUnchangedComputedObjects(t *testing.T) {
 		default:
 			t.Fatalf("%s is %T", name, attribute)
 		}
+	}
+}
+
+// TestReplicationSchemaKeepsUnconfiguredPauseValues checks that a pause value that is not configured
+// keeps its state value, because the API keeps the stored value when a request leaves it out.
+func TestReplicationSchemaKeepsUnconfiguredPauseValues(t *testing.T) {
+	conflictLogging, ok := ReplicationSchema().Attributes["conflict_logging"].(*schema.SingleNestedAttribute)
+	require.True(t, ok)
+
+	for _, name := range []string{"pause_threshold", "monitor_duration_in_seconds"} {
+		attribute, ok := conflictLogging.Attributes[name].(*schema.Int64Attribute)
+		require.True(t, ok, "%s is %T, want *schema.Int64Attribute", name, conflictLogging.Attributes[name])
+		assert.True(t, attribute.Optional && attribute.Computed, "%s must be optional and computed", name)
+		require.Len(t, attribute.PlanModifiers, 1)
+		assert.Equal(t, int64planmodifier.UseStateForUnknown().Description(t.Context()),
+			attribute.PlanModifiers[0].Description(t.Context()))
 	}
 }
 
@@ -973,6 +990,33 @@ func TestReplicationValidateConfigConflictLogging(t *testing.T) {
 			conflictLogging: testConflictLogging(),
 		},
 		{
+			name:            "pause values both above 0 are valid",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(60)),
+		},
+		{
+			name:            "pause values both 0 are valid",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(0), types.Int64Value(0)),
+		},
+		{
+			name:            "a pause threshold above 0 with a monitor duration of 0 is rejected",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(0)),
+			wantErr:         "must both be 0, or both be greater than 0",
+		},
+		{
+			name:            "a monitor duration above 0 with a pause threshold of 0 is rejected",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(0), types.Int64Value(60)),
+			wantErr:         "must both be 0, or both be greater than 0",
+		},
+		{
+			name:            "a pause threshold without a monitor duration is rejected",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(0), types.Int64Null()),
+			wantErr:         "Set conflict_logging.pause_threshold and conflict_logging.monitor_duration_in_seconds together, or neither.",
+		},
+		{
+			name:            "unknown pause values are checked later",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Unknown()),
+		},
+		{
 			name:            "disabled with an empty bucket and collection is valid",
 			conflictLogging: conflictLogging(true, "", "", nil),
 		},
@@ -1322,8 +1366,32 @@ const testConflictLoggingJSON = `{
 	}
 }`
 
+// testConflictLoggingJSONWithPause is testConflictLoggingJSON with the pause values.
+func testConflictLoggingJSONWithPause(threshold, duration int) string {
+	return fmt.Sprintf(`{
+	"disabled": false,
+	"bucket": "bG9ncw==",
+	"collection": "logs.default",
+	"loggingRules": {
+		"inventory": {"bucket": "bG9ncw==", "collection": "logs.inv"},
+		"sales": {},
+		"agents.partners": null
+	},
+	"pauseThreshold": %d,
+	"monitorDurationInSeconds": %d
+}`, threshold, duration)
+}
+
 // testConflictLogging has a rule of each kind: a custom target, {} (log to the default) and null (do
 // not log). A namespace with no rule, the fourth state, is not in the map.
+// testConflictLoggingWithPause is testConflictLogging with the given pause values.
+func testConflictLoggingWithPause(threshold, duration types.Int64) *providerschema.ReplicationConflictLogging {
+	conflictLogging := testConflictLogging()
+	conflictLogging.PauseThreshold = threshold
+	conflictLogging.MonitorDurationInSeconds = duration
+	return conflictLogging
+}
+
 func testConflictLogging() *providerschema.ReplicationConflictLogging {
 	ruleType := types.ObjectType{AttrTypes: providerschema.ReplicationLoggingRule{}.AttributeTypes()}
 	return &providerschema.ReplicationConflictLogging{
@@ -1439,6 +1507,20 @@ func TestCreateReplicationRequestMobileSyncModeAndConflictLogging(t *testing.T) 
 			name:   "forward local only true is sent",
 			change: func(plan *providerschema.Replication) { plan.ForwardLocalOnly = types.BoolValue(true) },
 			want:   map[string]string{"forwardLocalOnly": `true`},
+		},
+		{
+			name: "configured pause values are sent with the conflict logging",
+			change: func(plan *providerschema.Replication) {
+				plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(60))
+			},
+			want: map[string]string{"conflictLogging": testConflictLoggingJSONWithPause(1000, 60)},
+		},
+		{
+			name: "pause values that are not configured are unknown and not sent",
+			change: func(plan *providerschema.Replication) {
+				plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Unknown(), types.Int64Unknown())
+			},
+			want: map[string]string{"conflictLogging": testConflictLoggingJSON},
 		},
 		{
 			name:   "a key filter flag is sent only when it is true",
@@ -1625,6 +1707,62 @@ func TestUpdateReplicationRequest(t *testing.T) {
 			name:   "added conflict logging sends the full configuration",
 			change: func(plan *providerschema.Replication) { plan.ConflictLogging = testConflictLogging() },
 			want:   `{"priority": "medium", "networkUsageLimit": 0, "conflictLogging": ` + testConflictLoggingJSON + `}`,
+		},
+		{
+			name: "changed pause values send the full configuration with both values",
+			changeState: func(state *providerschema.Replication) {
+				state.ConflictLogging = testConflictLoggingWithPause(types.Int64Value(0), types.Int64Value(0))
+			},
+			change: func(plan *providerschema.Replication) {
+				plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(60))
+			},
+			want: `{"priority": "medium", "networkUsageLimit": 0, "conflictLogging": ` + testConflictLoggingJSONWithPause(1000, 60) + `}`,
+		},
+		{
+			name: "pause values set to 0 are sent, which stops pausing",
+			changeState: func(state *providerschema.Replication) {
+				state.ConflictLogging = testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(60))
+			},
+			change: func(plan *providerschema.Replication) {
+				plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Value(0), types.Int64Value(0))
+			},
+			want: `{"priority": "medium", "networkUsageLimit": 0, "conflictLogging": ` + testConflictLoggingJSONWithPause(0, 0) + `}`,
+		},
+		{
+			name: "a changed rule does not send the unchanged pause values, which the API keeps",
+			changeState: func(state *providerschema.Replication) {
+				state.ConflictLogging = testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(60))
+			},
+			change: func(plan *providerschema.Replication) {
+				plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(60))
+				plan.ConflictLogging.Collection = types.StringValue("logs.other")
+			},
+			want: `{"priority": "medium", "networkUsageLimit": 0, "conflictLogging": {
+				"disabled": false,
+				"bucket": "bG9ncw==",
+				"collection": "logs.other",
+				"loggingRules": {
+					"inventory": {"bucket": "bG9ncw==", "collection": "logs.inv"},
+					"sales": {},
+					"agents.partners": null
+				}}}`,
+		},
+		{
+			name: "added conflict logging without pause values does not send them",
+			change: func(plan *providerschema.Replication) {
+				plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Unknown(), types.Int64Unknown())
+			},
+			want: `{"priority": "medium", "networkUsageLimit": 0, "conflictLogging": ` + testConflictLoggingJSON + `}`,
+		},
+		{
+			name: "pause values with no value in state and none configured send no update",
+			changeState: func(state *providerschema.Replication) {
+				state.ConflictLogging = testConflictLoggingWithPause(types.Int64Null(), types.Int64Null())
+			},
+			change: func(plan *providerschema.Replication) {
+				plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Null(), types.Int64Null())
+			},
+			want: `{"priority": "medium", "networkUsageLimit": 0}`,
 		},
 		{
 			name:        "removed conflict logging sends an empty object, which clears it",

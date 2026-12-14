@@ -7,6 +7,7 @@ description: |-
   Some changes replace the replication. A change to source_bucket, target (including target.type) or direction cannot be applied in place, so Terraform deletes the replication and creates a new one.
   Turning off a cluster removes its replications. When the source or target cluster is turned off, Capella deletes the replication on both clusters. The next terraform plan then shows the replication as a new resource to create.
   Two-way replications and App Services. To create an App Service on either cluster of a twoWay replication, mobile_sync_mode must be active. Otherwise, Capella does not allow the App Service to be created.
+  Pausing on conflicts. conflict_logging.pause_threshold and conflict_logging.monitor_duration_in_seconds pause the replication when conflicts arrive too fast. Set them together. A value that is not set keeps its current value, and removing conflict_logging keeps both, so set both to 0 to stop pausing. A paused replication shows status = "paused" and stays paused until it is resumed, for example with couchbase-capella_replication_activation_status.
 ---
 
 # couchbase-capella_replication (Resource)
@@ -18,6 +19,8 @@ This resource allows you to manage an XDCR replication from a bucket in an opera
 **Turning off a cluster removes its replications.** When the source or target cluster is turned off, Capella deletes the replication on both clusters. The next `terraform plan` then shows the replication as a new resource to create.
 
 **Two-way replications and App Services.** To create an App Service on either cluster of a `twoWay` replication, `mobile_sync_mode` must be `active`. Otherwise, Capella does not allow the App Service to be created.
+
+**Pausing on conflicts.** `conflict_logging.pause_threshold` and `conflict_logging.monitor_duration_in_seconds` pause the replication when conflicts arrive too fast. Set them together. A value that is not set keeps its current value, and removing `conflict_logging` keeps both, so set both to 0 to stop pausing. A paused replication shows `status = "paused"` and stays paused until it is resumed, for example with `couchbase-capella_replication_activation_status`.
 
 ## Example Usage
 
@@ -74,10 +77,14 @@ resource "couchbase-capella_replication" "mobile_replication" {
 
   mobile_sync_mode = "active"
 
+  # pause_threshold and monitor_duration_in_seconds pause the replication when conflicts arrive too
+  # fast. They need Couchbase Server 8.0.4 or later. Set both, or neither.
   conflict_logging = {
-    disabled   = false
-    bucket     = "Y29uZmxpY3Rsb2dz"
-    collection = "logs.default"
+    disabled                    = false
+    bucket                      = "Y29uZmxpY3Rsb2dz"
+    collection                  = "logs.default"
+    pause_threshold             = 1000
+    monitor_duration_in_seconds = 60
 
     logging_rules = {
       "inventory"       = { bucket = "Y29uZmxpY3Rsb2dz", collection = "logs.inventory" } # log to this target
@@ -200,6 +207,10 @@ Required:
 Optional:
 
 - `logging_rules` (Attributes Map) - Log targets for a source scope or `scope.collection`. A rule with `bucket` and `collection` logs there, `{}` logs to the default, and `null` does not log. (see [below for nested schema](#nestedatt--conflict_logging--logging_rules))
+- `monitor_duration_in_seconds` (Number) - The window, in seconds, over which conflicts are counted against pauseThreshold. 0 turns the check off, and is the default on create. Takes effect only while conflict logging is enabled. Set together with pauseThreshold.
+ - **Constraints**: Minimum: 0, Maximum: 2.592e+06
+- `pause_threshold` (Number) - The number of conflicts any one source cluster node can see within monitorDurationInSeconds before the replication is paused. 0 turns the check off, and is the default on create. Takes effect only while conflict logging is enabled. A paused replication stays paused until it is resumed with a POST to the replication's activationStatus endpoint. Set together with monitorDurationInSeconds.
+ - **Constraints**: Minimum: 0, Maximum: 2.147483647e+09
 
 <a id="nestedatt--conflict_logging--logging_rules"></a>
 ### Nested Schema for `conflict_logging.logging_rules`

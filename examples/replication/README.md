@@ -37,6 +37,26 @@ About the settings:
   - A scope or collection with no entry uses the default `bucket` and `collection`.
 - Removing the `conflict_logging` block clears the configuration.
 
+## Pausing the replication on conflicts
+
+`conflict_logging.pause_threshold` and `conflict_logging.monitor_duration_in_seconds` pause the replication when any source cluster node sees more than `pause_threshold` conflicts within `monitor_duration_in_seconds`. This example does not set them. To use them, add both to the `conflict_logging` block:
+
+```hcl
+conflict_logging = {
+  disabled                    = false
+  bucket                      = var.mobile_replication.log_bucket_id
+  collection                  = "logs.default"
+  pause_threshold             = 1000
+  monitor_duration_in_seconds = 60
+}
+```
+
+- They need Couchbase Server 8.0.4 or later on the source cluster, and on the target cluster of a `twoWay` replication. Otherwise the create or update fails with a 412 error.
+- Set both to 0, or both to a value above 0. Set them together: Terraform rejects one without the other at plan time.
+- They take effect only while conflict logging is enabled.
+- A value that is not set keeps its current value. Removing the `conflict_logging` block also keeps both values. To stop pausing, set both to 0.
+- A paused replication shows `status = "paused"` and stays paused until it is resumed. A `couchbase-capella_replication_activation_status` resource with `state = "running"` resumes it at the next apply.
+
 # Forward local only
 
 `replication.forward_local_only` is false in this example. When it is true, the replication sends only the changes made on the source bucket, and not the changes that reached the source bucket from another replication.
@@ -102,10 +122,10 @@ Terraform will perform the following actions:
       + changes_left           = (known after apply)
       + cluster_id             = "<cluster_id>"
       + conflict_logging       = {
-          + bucket        = "<log_bucket_id>"
-          + collection    = "logs.default"
-          + disabled      = false
-          + logging_rules = {
+          + bucket                      = "<log_bucket_id>"
+          + collection                  = "logs.default"
+          + disabled                    = false
+          + logging_rules               = {
               + "inventory" = {
                   + bucket     = "<log_bucket_id>"
                   + collection = "logs.inventory"
@@ -113,6 +133,8 @@ Terraform will perform the following actions:
               + "inventory.airline" = {},
                 # (1 unchanged element hidden)
             }
+          + monitor_duration_in_seconds = (known after apply)
+          + pause_threshold             = (known after apply)
         }
       + direction              = "oneWay"
       + error                  = (known after apply)
@@ -200,10 +222,10 @@ Changes to Outputs:
       + changes_left           = (known after apply)
       + cluster_id             = "<cluster_id>"
       + conflict_logging       = {
-          + bucket        = "<log_bucket_id>"
-          + collection    = "logs.default"
-          + disabled      = false
-          + logging_rules = {
+          + bucket                      = "<log_bucket_id>"
+          + collection                  = "logs.default"
+          + disabled                    = false
+          + logging_rules               = {
               + inventory           = {
                   + bucket     = "<log_bucket_id>"
                   + collection = "logs.inventory"
@@ -214,6 +236,8 @@ Changes to Outputs:
                 }
               + "inventory.airport" = null
             }
+          + monitor_duration_in_seconds = (known after apply)
+          + pause_threshold             = (known after apply)
         }
       + direction              = "oneWay"
       + error                  = (known after apply)
@@ -323,10 +347,10 @@ Terraform will perform the following actions:
       + changes_left           = (known after apply)
       + cluster_id             = "<cluster_id>"
       + conflict_logging       = {
-          + bucket        = "<log_bucket_id>"
-          + collection    = "logs.default"
-          + disabled      = false
-          + logging_rules = {
+          + bucket                      = "<log_bucket_id>"
+          + collection                  = "logs.default"
+          + disabled                    = false
+          + logging_rules               = {
               + "inventory" = {
                   + bucket     = "<log_bucket_id>"
                   + collection = "logs.inventory"
@@ -334,6 +358,8 @@ Terraform will perform the following actions:
               + "inventory.airline" = {},
                 # (1 unchanged element hidden)
             }
+          + monitor_duration_in_seconds = (known after apply)
+          + pause_threshold             = (known after apply)
         }
       + direction              = "oneWay"
       + error                  = (known after apply)
@@ -421,10 +447,10 @@ Changes to Outputs:
       + changes_left           = (known after apply)
       + cluster_id             = "<cluster_id>"
       + conflict_logging       = {
-          + bucket        = "<log_bucket_id>"
-          + collection    = "logs.default"
-          + disabled      = false
-          + logging_rules = {
+          + bucket                      = "<log_bucket_id>"
+          + collection                  = "logs.default"
+          + disabled                    = false
+          + logging_rules               = {
               + inventory           = {
                   + bucket     = "<log_bucket_id>"
                   + collection = "logs.inventory"
@@ -435,6 +461,8 @@ Changes to Outputs:
                 }
               + "inventory.airport" = null
             }
+          + monitor_duration_in_seconds = (known after apply)
+          + pause_threshold             = (known after apply)
         }
       + direction              = "oneWay"
       + error                  = (known after apply)
@@ -587,6 +615,8 @@ new_mobile_replication = {
       }
       "inventory.airport" = null /* object */
     })
+    "monitor_duration_in_seconds" = 0
+    "pause_threshold" = 0
   }
   "direction" = "oneWay"
   "error" = tostring(null)
@@ -854,6 +884,8 @@ $ terraform output new_mobile_replication
       }
       "inventory.airport" = null /* object */
     })
+    "monitor_duration_in_seconds" = 0
+    "pause_threshold" = 0
   }
   "direction" = "oneWay"
   "error" = tostring(null)
@@ -1065,6 +1097,8 @@ new_mobile_replication = {
       }
       "inventory.airport" = null /* object */
     })
+    "monitor_duration_in_seconds" = 0
+    "pause_threshold" = 0
   }
   "direction" = "oneWay"
   "error" = tostring(null)
@@ -1231,8 +1265,8 @@ Terraform will perform the following actions:
   ~ resource "couchbase-capella_replication" "new_mobile_replication" {
       ~ changes_left           = 0 -> (known after apply)
       ~ conflict_logging       = {
-          ~ disabled      = false -> true
-            # (3 unchanged attributes hidden)
+          ~ disabled                    = false -> true
+            # (5 unchanged attributes hidden)
         }
       + error                  = (known after apply)
         id                     = "<mobile_replication_id>"
@@ -1247,8 +1281,8 @@ Changes to Outputs:
   ~ new_mobile_replication = {
       ~ changes_left           = 0 -> (known after apply)
       ~ conflict_logging       = {
-          ~ disabled      = false -> true
-            # (3 unchanged attributes hidden)
+          ~ disabled                    = false -> true
+            # (5 unchanged attributes hidden)
         }
       + error                  = (known after apply)
         id                     = "<mobile_replication_id>"
@@ -1294,6 +1328,8 @@ new_mobile_replication = {
       }
       "inventory.airport" = null /* object */
     })
+    "monitor_duration_in_seconds" = 0
+    "pause_threshold" = 0
   }
   "direction" = "oneWay"
   "error" = tostring(null)
@@ -1464,10 +1500,10 @@ Terraform will perform the following actions:
       - changes_left        = 0 -> null
       - cluster_id          = "<cluster_id>" -> null
       - conflict_logging    = {
-          - bucket        = "<log_bucket_id>" -> null
-          - collection    = "logs.default" -> null
-          - disabled      = true -> null
-          - logging_rules = {
+          - bucket                      = "<log_bucket_id>" -> null
+          - collection                  = "logs.default" -> null
+          - disabled                    = true -> null
+          - logging_rules               = {
               - "inventory" = {
                   - bucket     = "<log_bucket_id>" -> null
                   - collection = "logs.inventory" -> null
@@ -1475,6 +1511,8 @@ Terraform will perform the following actions:
               - "inventory.airline" = {},
                 # (1 unchanged element hidden)
             } -> null
+          - monitor_duration_in_seconds = 0 -> null
+          - pause_threshold             = 0 -> null
         } -> null
       - direction           = "oneWay" -> null
       - forward_local_only  = false -> null
@@ -1622,10 +1660,10 @@ Changes to Outputs:
       - changes_left           = 0
       - cluster_id             = "<cluster_id>"
       - conflict_logging       = {
-          - bucket        = "<log_bucket_id>"
-          - collection    = "logs.default"
-          - disabled      = true
-          - logging_rules = {
+          - bucket                      = "<log_bucket_id>"
+          - collection                  = "logs.default"
+          - disabled                    = true
+          - logging_rules               = {
               - inventory           = {
                   - bucket     = "<log_bucket_id>"
                   - collection = "logs.inventory"
@@ -1636,6 +1674,8 @@ Changes to Outputs:
                 }
               - "inventory.airport" = null
             }
+          - monitor_duration_in_seconds = 0
+          - pause_threshold             = 0
         }
       - direction              = "oneWay"
       - error                  = null

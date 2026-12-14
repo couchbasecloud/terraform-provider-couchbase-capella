@@ -158,6 +158,9 @@ func computedConflictLoggingAttribute() *schema.SingleNestedAttribute {
 	capellaschema.AddAttr(conflictLoggingAttrs, "logging_rules", replicationBuilder, loggingRules)
 	loggingRules.MarkdownDescription = capellaschema.ReplicationLoggingRulesDescription
 
+	capellaschema.AddAttr(conflictLoggingAttrs, "pause_threshold", replicationBuilder, computedInt64())
+	capellaschema.AddAttr(conflictLoggingAttrs, "monitor_duration_in_seconds", replicationBuilder, computedInt64())
+
 	return &schema.SingleNestedAttribute{
 		Computed:   true,
 		Attributes: conflictLoggingAttrs,
