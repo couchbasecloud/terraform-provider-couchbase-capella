@@ -381,20 +381,29 @@ func validateConflictLoggingPauseConfig(conflictLogging providerschema.Replicati
 		return
 	}
 
-	attribute := "monitor_duration_in_seconds"
-	if threshold.IsNull() || (duration.ValueInt64() > 0 && threshold.ValueInt64() <= 0) {
-		attribute = "pause_threshold"
-	}
-
-	switch {
-	case threshold.IsNull() || duration.IsNull():
+	if threshold.IsNull() || duration.IsNull() {
+		attribute := "monitor_duration_in_seconds"
+		if threshold.IsNull() {
+			attribute = "pause_threshold"
+		}
 		diags.AddAttributeError(root.AtName(attribute), "Invalid Conflict Logging Configuration",
 			"Set conflict_logging.pause_threshold and conflict_logging.monitor_duration_in_seconds together, or neither.")
-	case (threshold.ValueInt64() > 0) != (duration.ValueInt64() > 0):
-		diags.AddAttributeError(root.AtName(attribute), "Invalid Conflict Logging Configuration",
-			"conflict_logging.pause_threshold and conflict_logging.monitor_duration_in_seconds must both be 0, "+
-				"or both be greater than 0. Set both to 0 to stop pausing.")
+		return
 	}
+
+	t, d := threshold.ValueInt64(), duration.ValueInt64()
+	if (t == 0 && d == 0) || (t > 0 && d > 0) {
+		return
+	}
+
+	// Point at pause_threshold when it is the value that does not fit, else at monitor_duration_in_seconds.
+	attribute := "monitor_duration_in_seconds"
+	if t < 0 || (t == 0 && d > 0) {
+		attribute = "pause_threshold"
+	}
+	diags.AddAttributeError(root.AtName(attribute), "Invalid Conflict Logging Configuration",
+		"conflict_logging.pause_threshold and conflict_logging.monitor_duration_in_seconds must both be 0, "+
+			"or both be greater than 0. Set both to 0 to stop pausing.")
 }
 
 // isScope reports whether value is a single non-empty name with no dot.
@@ -765,6 +774,18 @@ func initialReplicationState(plan providerschema.Replication) providerschema.Rep
 	plan.SourceDetails = types.ObjectNull(providerschema.ReplicationSourceDetailsAttributeTypes())
 	plan.TargetDetails = types.ObjectNull(providerschema.ReplicationTargetDetailsAttributeTypes())
 	plan.Audit = types.ObjectNull(providerschema.ReplicationAudit{}.AttributeTypes())
+
+	// Pause values that are not configured are unknown on create. Configured values are kept.
+	if plan.ConflictLogging != nil {
+		conflictLogging := *plan.ConflictLogging
+		if conflictLogging.PauseThreshold.IsUnknown() {
+			conflictLogging.PauseThreshold = types.Int64Null()
+		}
+		if conflictLogging.MonitorDurationInSeconds.IsUnknown() {
+			conflictLogging.MonitorDurationInSeconds = types.Int64Null()
+		}
+		plan.ConflictLogging = &conflictLogging
+	}
 	return plan
 }
 

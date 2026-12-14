@@ -609,14 +609,25 @@ func TestAccReplicationResourceConflictLogging(t *testing.T) {
 	})
 }
 
-// TestAccReplicationResourceConflictLoggingPause sets the conflict pause values, imports, turns pausing
-// off with 0 and 0, and checks that leaving the values out keeps them. It needs Couchbase Server 8.0.4
-// or later.
+// TestAccReplicationResourceConflictLoggingPause sets the conflict pause values, reads them through the
+// data source, imports, checks that leaving them out keeps the stored values, and turns pausing off with
+// 0 and 0. It needs Couchbase Server 8.0.4 or later.
 func TestAccReplicationResourceConflictLoggingPause(t *testing.T) {
 	requireConflictLoggingPauseServerVersion(t)
 	requireReplicationAnchor(t)
 	buckets := newReplicationTestBuckets(true)
 	buckets.log = randomStringWithPrefix("tf_acc_repl_log_")
+	settings := func(conflictLogging string) string {
+		return testAccReplicationConfig(buckets, replicationMobileActive+conflictLogging) + testAccReplicationDataSourceConfig()
+	}
+	checkPause := func(threshold, duration string) resource.TestCheckFunc {
+		return resource.ComposeAggregateTestCheckFunc(
+			resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.pause_threshold", threshold),
+			resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.monitor_duration_in_seconds", duration),
+			resource.TestCheckResourceAttr(testAccReplicationDataSourceReference, "conflict_logging.pause_threshold", threshold),
+			resource.TestCheckResourceAttr(testAccReplicationDataSourceReference, "conflict_logging.monitor_duration_in_seconds", duration),
+		)
+	}
 
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
@@ -628,38 +639,31 @@ func TestAccReplicationResourceConflictLoggingPause(t *testing.T) {
 				Check:     testAccCheckReplicationClustersHealthy(),
 			},
 			{
-				Config: testAccReplicationConfig(buckets, replicationMobileActive+fmt.Sprintf(replicationConflictLoggingPause, 1000, 60)),
+				Config: settings(fmt.Sprintf(replicationConflictLoggingPause, 1000, 60)),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					// A create can leave both clusters in the Peering state. Wait before the post-apply refresh.
 					testAccCheckReplicationClustersHealthy(),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.disabled", "false"),
-					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.pause_threshold", "1000"),
-					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.monitor_duration_in_seconds", "60"),
+					checkPause("1000", "60"),
 				),
 			},
 			testAccReplicationImportStep(),
 			{
-				Config: testAccReplicationConfig(buckets, replicationMobileActive+fmt.Sprintf(replicationConflictLoggingPause, 0, 0)),
+				// Values that are not set keep the ones in state, so there is nothing to change.
+				Config: settings(fmt.Sprintf(replicationConflictLogging, "false")),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: checkPause("1000", "60"),
+			},
+			{
+				Config: settings(fmt.Sprintf(replicationConflictLoggingPause, 0, 0)),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{
 						plancheck.ExpectResourceAction(testAccReplicationReference, plancheck.ResourceActionUpdate),
 					},
 				},
-				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.pause_threshold", "0"),
-					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.monitor_duration_in_seconds", "0"),
-				),
-			},
-			{
-				// Values that are not set keep the ones in state, so there is nothing to change.
-				Config: testAccReplicationConfig(buckets, replicationMobileActive+fmt.Sprintf(replicationConflictLogging, "false")),
-				ConfigPlanChecks: resource.ConfigPlanChecks{
-					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
-				},
-				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.pause_threshold", "0"),
-					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.monitor_duration_in_seconds", "0"),
-				),
+				Check: checkPause("0", "0"),
 			},
 		},
 	})

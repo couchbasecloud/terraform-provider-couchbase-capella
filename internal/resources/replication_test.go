@@ -330,6 +330,41 @@ func TestReplicationCreate(t *testing.T) {
 		assert.True(t, got.Status.IsNull())
 	})
 
+	t.Run("a failed refresh after create saves unknown pause values as null and keeps configured ones", func(t *testing.T) {
+		for name, tt := range map[string]struct {
+			threshold, duration         types.Int64
+			wantThreshold, wantDuration types.Int64
+		}{
+			"not configured": {types.Int64Unknown(), types.Int64Unknown(), types.Int64Null(), types.Int64Null()},
+			"configured":     {types.Int64Value(1000), types.Int64Value(60), types.Int64Value(1000), types.Int64Value(60)},
+		} {
+			t.Run(name, func(t *testing.T) {
+				backend := newReplicationBackend(t)
+				backend.getStatuses = []int{http.StatusUnprocessableEntity}
+				r := &Replication{Data: newTestProviderData(t, backend.handler)}
+
+				planModel := testReplicationPlanModel(t)
+				planModel.ConflictLogging = testConflictLoggingWithPause(tt.threshold, tt.duration)
+				plan := tfsdk.Plan{Schema: ReplicationSchema()}
+				assertNoDiags(t, plan.Set(ctx, planModel))
+
+				resp := resource.CreateResponse{State: emptyReplicationState(ctx)}
+				r.Create(ctx, resource.CreateRequest{Plan: plan}, &resp)
+
+				require.False(t, resp.Diagnostics.HasError(), "unexpected error: %v", resp.Diagnostics.Errors())
+				require.Equal(t, 1, resp.Diagnostics.WarningsCount())
+				assert.True(t, resp.State.Raw.IsFullyKnown(), "Terraform cannot save a state with unknown values")
+
+				var got providerschema.Replication
+				assertNoDiags(t, resp.State.Get(ctx, &got))
+				require.NotNil(t, got.ConflictLogging)
+				assert.Equal(t, tt.wantThreshold, got.ConflictLogging.PauseThreshold)
+				assert.Equal(t, tt.wantDuration, got.ConflictLogging.MonitorDurationInSeconds)
+				assert.True(t, planModel.ConflictLogging.PauseThreshold.Equal(tt.threshold), "the plan is not changed")
+			})
+		}
+	})
+
 	t.Run("a failed job is an error and saves no state", func(t *testing.T) {
 		backend := newReplicationBackend(t)
 		backend.jobState = "failed"
@@ -1047,6 +1082,21 @@ func TestReplicationValidateConfigConflictLogging(t *testing.T) {
 		{
 			name:            "a monitor duration above 0 with a pause threshold of 0 is rejected",
 			conflictLogging: testConflictLoggingWithPause(types.Int64Value(0), types.Int64Value(60)),
+			wantErr:         "must both be 0, or both be greater than 0",
+		},
+		{
+			name:            "a negative pause threshold with a monitor duration of 0 is rejected",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(-1), types.Int64Value(0)),
+			wantErr:         "must both be 0, or both be greater than 0",
+		},
+		{
+			name:            "two negative pause values are rejected",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(-1), types.Int64Value(-1)),
+			wantErr:         "must both be 0, or both be greater than 0",
+		},
+		{
+			name:            "a negative monitor duration with a pause threshold above 0 is rejected",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(-60)),
 			wantErr:         "must both be 0, or both be greater than 0",
 		},
 		{

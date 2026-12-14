@@ -375,6 +375,10 @@ func TestNewReplicationConflictLogging(t *testing.T) {
 			assert.Equal(t, tt.want.Bucket, got.Bucket)
 			assert.Equal(t, tt.want.Collection, got.Collection)
 			assert.True(t, tt.want.LoggingRules.Equal(got.LoggingRules), "got %s", got.LoggingRules)
+			// A field missing from the response is null, which is also the zero value of tt.want.
+			assert.True(t, tt.want.PauseThreshold.Equal(got.PauseThreshold), "pause_threshold: got %s", got.PauseThreshold)
+			assert.True(t, tt.want.MonitorDurationInSeconds.Equal(got.MonitorDurationInSeconds),
+				"monitor_duration_in_seconds: got %s", got.MonitorDurationInSeconds)
 		})
 	}
 }
