@@ -157,7 +157,7 @@ func readAccess(apiAccess, stateAccess []providerschema.Access, clusterOnly map[
 
 // grant is one privilege on one keyspace. An empty scope or collection means
 // everything at that level.
-type grant struct{ privilege, bucket, scope, collection string }
+type grant struct{ privilege, bucket, scope, collection, catalog, credential string }
 
 // accessGrants flattens access into one grant per privilege and keyspace,
 // however the entries group them. Omitted resources or no buckets mean every
@@ -166,9 +166,17 @@ func accessGrants(access []providerschema.Access) map[grant]struct{} {
 	grants := make(map[grant]struct{})
 	for _, entry := range access {
 		var keyspaces []grant
-		if entry.Resources == nil || len(entry.Resources.Buckets) == 0 {
+		switch {
+		case entry.Resources != nil && len(entry.Resources.Catalogs)+len(entry.Resources.Credentials) > 0:
+			for _, c := range entry.Resources.Catalogs {
+				keyspaces = append(keyspaces, grant{catalog: c.ValueString()})
+			}
+			for _, c := range entry.Resources.Credentials {
+				keyspaces = append(keyspaces, grant{credential: c.ValueString()})
+			}
+		case entry.Resources == nil || len(entry.Resources.Buckets) == 0:
 			keyspaces = []grant{{bucket: "*"}}
-		} else {
+		default:
 			for _, bucket := range entry.Resources.Buckets {
 				b := bucket.Name.ValueString()
 				if len(bucket.Scopes) == 0 {

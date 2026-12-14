@@ -431,6 +431,18 @@ func TestReadAccess(t *testing.T) {
 			want:  []providerschema.Access{newAccess("dataRead", newBucket("b1"))},
 		},
 		{
+			name:  "AV-155813 catalog drift falls back to reconcile so the change shows",
+			api:   []providerschema.Access{newResourcesAccess("externalCatalogRead", []string{"cat2"}, nil)},
+			state: []providerschema.Access{newResourcesAccess("externalCatalogRead", []string{"cat1"}, nil)},
+			want:  []providerschema.Access{newResourcesAccess("externalCatalogRead", []string{"cat2"}, nil)},
+		},
+		{
+			name:  "AV-155813 credential drift falls back to reconcile so the change shows",
+			api:   []providerschema.Access{newResourcesAccess("credentialConsumer", nil, []string{"cred-2"})},
+			state: []providerschema.Access{newResourcesAccess("credentialConsumer", nil, []string{"cred-1"})},
+			want:  []providerschema.Access{newResourcesAccess("credentialConsumer", nil, []string{"cred-2"})},
+		},
+		{
 			name:  "privilege added out of band falls back to reconcile",
 			api:   []providerschema.Access{newAccess("dataRead,dataWriter", newBucket("b1"))},
 			state: []providerschema.Access{newAccess("dataRead", newBucket("b1"))},
