@@ -129,6 +129,11 @@ func (a *AppServicesBlockedCidr) Create(ctx context.Context, req resource.Create
 	// The API can return expires_at in a different time zone, so keep the planned value.
 	refreshedState.ExpiresAt = plan.ExpiresAt
 
+	// The API omits an empty comment, so keep comment = "" from the plan.
+	if refreshedState.Comment.IsNull() && plan.Comment.ValueString() == "" {
+		refreshedState.Comment = plan.Comment
+	}
+
 	resp.Diagnostics.Append(resp.State.Set(ctx, refreshedState)...)
 }
 
@@ -217,6 +222,11 @@ func (a *AppServicesBlockedCidr) Read(ctx context.Context, req resource.ReadRequ
 	// On import the state has no expires_at, so keep the value from the API.
 	if !state.ExpiresAt.IsNull() {
 		refreshedState.ExpiresAt = state.ExpiresAt
+	}
+
+	// The API omits an empty comment, so keep comment = "" from the state.
+	if refreshedState.Comment.IsNull() && state.Comment.ValueString() == "" {
+		refreshedState.Comment = state.Comment
 	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, refreshedState)...)
