@@ -214,6 +214,8 @@ func TestAccReplicationResourceFilter(t *testing.T) {
 					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.document_exclude_options.binary", "true"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.expressions.reg_ex", "REGEXP_CONTAINS(META().id, '^order')"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.expressions.skip_restream", "true"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.expressions.apply_to_deletions", "false"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.expressions.apply_to_expirations", "false"),
 				),
 			},
 			testAccReplicationImportStep(),
@@ -242,6 +244,63 @@ func TestAccReplicationResourceFilter(t *testing.T) {
 					},
 				},
 				Check: resource.TestCheckNoResourceAttr(testAccReplicationReference, "filter.%"),
+			},
+		},
+	})
+}
+
+// TestAccReplicationResourceKeyFilter applies the key expression to deletions and expirations, imports,
+// turns one flag off, and removes the expression, which turns the other one off.
+func TestAccReplicationResourceKeyFilter(t *testing.T) {
+	requireReplicationAnchor(t)
+	buckets := newReplicationTestBuckets(false)
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		CheckDestroy:             testAccCheckReplicationClustersHealthy(),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: testAccPreConfigWaitForReplicationClusters(t),
+				Config:    testAccReplicationBucketsConfig(buckets),
+				Check:     testAccCheckReplicationClustersHealthy(),
+			},
+			{
+				Config: testAccReplicationConfig(buckets, fmt.Sprintf(replicationKeyFilter, "true")),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					// A create can leave both clusters in the Peering state. Wait before the post-apply refresh.
+					testAccCheckReplicationClustersHealthy(),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.document_exclude_options.deletion", "true"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.document_exclude_options.expiration", "true"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.expressions.reg_ex", "REGEXP_CONTAINS(META().id, '^order')"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.expressions.apply_to_deletions", "true"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.expressions.apply_to_expirations", "true"),
+				),
+			},
+			testAccReplicationImportStep(),
+			{
+				Config: testAccReplicationConfig(buckets, fmt.Sprintf(replicationKeyFilter, "false")),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(testAccReplicationReference, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.expressions.apply_to_deletions", "true"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.expressions.apply_to_expirations", "false"),
+				),
+			},
+			{
+				Config: testAccReplicationConfig(buckets, replicationExcludeDeletionsAndExpirations),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(testAccReplicationReference, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.document_exclude_options.deletion", "true"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.document_exclude_options.expiration", "true"),
+					resource.TestCheckNoResourceAttr(testAccReplicationReference, "filter.expressions.%"),
+				),
 			},
 		},
 	})
@@ -543,6 +602,11 @@ func TestAccReplicationResourceInvalidConfig(t *testing.T) {
 				Config:      testAccReplicationPlanOnlyConfig(replicationForwardLocalOnlyWithMobile),
 				PlanOnly:    true,
 				ExpectError: regexp.MustCompile(`forward_local_only\s+=\s+true\s+cannot\s+be\s+used\s+with\s+mobile_sync_mode\s+=\s+"active"`),
+			},
+			{
+				Config:      testAccReplicationPlanOnlyConfig(replicationKeyFilterWithoutDeletion),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`apply_to_deletions\s+=\s+true\s+needs\s+filter.document_exclude_options.deletion\s+=\s+true`),
 			},
 			{
 				Config:      testAccReplicationPlanOnlyConfig(replicationNetworkUsageLimitAboveMax),
@@ -1175,6 +1239,43 @@ const (
   filter = {
     expressions = {
       reg_ex = "REGEXP_CONTAINS(META().id, '^order')"
+    }
+  }
+`
+
+	replicationKeyFilter = `
+  filter = {
+    document_exclude_options = {
+      deletion   = true
+      expiration = true
+    }
+    expressions = {
+      reg_ex               = "REGEXP_CONTAINS(META().id, '^order')"
+      apply_to_deletions   = true
+      apply_to_expirations = %s
+    }
+  }
+`
+
+	replicationExcludeDeletionsAndExpirations = `
+  filter = {
+    document_exclude_options = {
+      deletion   = true
+      expiration = true
+    }
+  }
+`
+
+	replicationKeyFilterWithoutDeletion = `
+  source_bucket = "c291cmNl"
+  target = {
+    cluster = "ffffffff-aaaa-1414-eeee-000000000000"
+    bucket  = "dGFyZ2V0"
+  }
+  filter = {
+    expressions = {
+      reg_ex             = "REGEXP_CONTAINS(META().id, '^order')"
+      apply_to_deletions = true
     }
   }
 `

@@ -176,8 +176,10 @@ type ReplicationDocumentExcludeOptions struct {
 
 // ReplicationFilterExpressions is the configured filter.expressions.
 type ReplicationFilterExpressions struct {
-	RegEx        types.String `tfsdk:"reg_ex"`
-	SkipRestream types.Bool   `tfsdk:"skip_restream"`
+	RegEx              types.String `tfsdk:"reg_ex"`
+	SkipRestream       types.Bool   `tfsdk:"skip_restream"`
+	ApplyToDeletions   types.Bool   `tfsdk:"apply_to_deletions"`
+	ApplyToExpirations types.Bool   `tfsdk:"apply_to_expirations"`
 }
 
 // ReplicationConflictLogging is the configured conflict logging of a replication.
@@ -384,6 +386,7 @@ func newReplicationTarget(target replicationapi.TargetDetails, prior *Replicatio
 
 // newReplicationFilter builds the filter state. GET drops each part of the filter that has only
 // default values, drops the whole filter when both parts are gone, and never returns skipRestream.
+// A key filter flag that GET does not return is false.
 func newReplicationFilter(filter *replicationapi.Filter, prior *ReplicationFilter) *ReplicationFilter {
 	var (
 		apiExcludeOptions   *replicationapi.DocumentExcludeOptions
@@ -448,8 +451,10 @@ func newFilterExpressions(
 	}
 
 	return &ReplicationFilterExpressions{
-		RegEx:        types.StringValue(expressions.RegEx),
-		SkipRestream: skipRestream,
+		RegEx:              types.StringValue(expressions.RegEx),
+		SkipRestream:       skipRestream,
+		ApplyToDeletions:   types.BoolValue(expressions.ApplyToDeletions != nil && *expressions.ApplyToDeletions),
+		ApplyToExpirations: types.BoolValue(expressions.ApplyToExpirations != nil && *expressions.ApplyToExpirations),
 	}
 }
 

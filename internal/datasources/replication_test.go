@@ -138,7 +138,11 @@ func TestReplicationRead(t *testing.T) {
 				TTL:        types.BoolValue(true),
 				Binary:     types.BoolValue(false),
 			},
-			Expressions: &providerschema.ReplicationDataFilterExpressions{RegEx: types.StringValue("^a")},
+			Expressions: &providerschema.ReplicationDataFilterExpressions{
+				RegEx:              types.StringValue("^a"),
+				ApplyToDeletions:   types.BoolValue(false),
+				ApplyToExpirations: types.BoolValue(false),
+			},
 		}, got.Filter)
 		assert.Equal(t, "active", got.MobileSyncMode.ValueString())
 		assert.Equal(t, types.BoolValue(false), got.ForwardLocalOnly, "a GET without forwardLocalOnly reads as false")
@@ -163,6 +167,22 @@ func TestReplicationRead(t *testing.T) {
 		require.False(t, resp.State.Get(context.Background(), &got).HasError())
 		assert.Equal(t, types.BoolValue(true), got.ForwardLocalOnly)
 		assert.Equal(t, "off", got.MobileSyncMode.ValueString())
+	})
+
+	t.Run("key filter flags from the API are written", func(t *testing.T) {
+		body := strings.Replace(testReplicationGetBody, `"expressions": {"regEx": "^a"}`,
+			`"expressions": {"regEx": "^a", "applyToDeletions": true, "applyToExpirations": false}`, 1)
+		resp := readReplication(t, newReplicationTestData(t, http.StatusOK, body))
+		require.False(t, resp.Diagnostics.HasError(), "%v", resp.Diagnostics.Errors())
+
+		var got providerschema.ReplicationData
+		require.False(t, resp.State.Get(context.Background(), &got).HasError())
+		require.NotNil(t, got.Filter)
+		assert.Equal(t, &providerschema.ReplicationDataFilterExpressions{
+			RegEx:              types.StringValue("^a"),
+			ApplyToDeletions:   types.BoolValue(true),
+			ApplyToExpirations: types.BoolValue(false),
+		}, got.Filter.Expressions)
 	})
 
 	t.Run("a missing replication is an error that explains which cluster to use", func(t *testing.T) {

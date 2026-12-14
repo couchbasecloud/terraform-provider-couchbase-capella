@@ -81,3 +81,29 @@ resource "couchbase-capella_replication" "forward_local_only_replication" {
   direction          = "twoWay"
   forward_local_only = true
 }
+
+# The key expression also applies to deletions and expirations, so only those of documents whose key
+# starts with "airline_" are replicated. Each flag needs its document exclude option set to true.
+resource "couchbase-capella_replication" "key_filter_replication" {
+  organization_id = "ffffffff-aaaa-1414-eeee-000000000000"
+  project_id      = "ffffffff-aaaa-1414-eeee-000000000000"
+  cluster_id      = "ffffffff-aaaa-1414-eeee-000000000000"
+  source_bucket   = "dHJhdmVsLXNhbXBsZQ=="
+
+  target = {
+    cluster = "aaaaaaaa-bbbb-1414-eeee-000000000000"
+    bucket  = "dHJhdmVsLXNhbXBsZQ=="
+  }
+
+  filter = {
+    document_exclude_options = {
+      deletion   = true
+      expiration = true
+    }
+    expressions = {
+      reg_ex               = "REGEXP_CONTAINS(META().id, '^airline_')"
+      apply_to_deletions   = true
+      apply_to_expirations = true
+    }
+  }
+}

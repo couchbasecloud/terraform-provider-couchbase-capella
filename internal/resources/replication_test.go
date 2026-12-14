@@ -238,8 +238,10 @@ func testReplicationPlanModel(t *testing.T) providerschema.Replication {
 				TTL: types.BoolValue(false), Binary: types.BoolValue(false),
 			},
 			Expressions: &providerschema.ReplicationFilterExpressions{
-				RegEx:        types.StringValue("^a"),
-				SkipRestream: types.BoolValue(true),
+				RegEx:              types.StringValue("^a"),
+				SkipRestream:       types.BoolValue(true),
+				ApplyToDeletions:   types.BoolValue(false),
+				ApplyToExpirations: types.BoolValue(false),
 			},
 		},
 		ReverseReplicationId: types.StringUnknown(),
@@ -875,6 +877,72 @@ func TestReplicationValidateConfigForwardLocalOnly(t *testing.T) {
 	}
 }
 
+func TestReplicationValidateConfigKeyFilter(t *testing.T) {
+	ctx := context.Background()
+
+	tests := []struct {
+		name    string
+		filter  func() *providerschema.ReplicationFilter
+		wantErr []string
+	}{
+		{name: "both flags with their exclude options are valid", filter: func() *providerschema.ReplicationFilter {
+			return testKeyFilter(true, true, true, true)
+		}},
+		{name: "flags left false need no exclude options", filter: func() *providerschema.ReplicationFilter {
+			return testKeyFilter(false, false, false, false)
+		}},
+		{name: "apply_to_deletions without deletion is rejected", filter: func() *providerschema.ReplicationFilter {
+			return testKeyFilter(false, true, true, false)
+		}, wantErr: []string{"apply_to_deletions = true needs filter.document_exclude_options.deletion = true"}},
+		{name: "apply_to_expirations without expiration is rejected", filter: func() *providerschema.ReplicationFilter {
+			return testKeyFilter(true, false, false, true)
+		}, wantErr: []string{"apply_to_expirations = true needs filter.document_exclude_options.expiration = true"}},
+		{name: "both flags without document_exclude_options give two errors", filter: func() *providerschema.ReplicationFilter {
+			filter := testKeyFilter(false, false, true, true)
+			filter.DocumentExcludeOptions = nil
+			return filter
+		}, wantErr: []string{
+			"apply_to_deletions = true needs filter.document_exclude_options.deletion = true",
+			"apply_to_expirations = true needs filter.document_exclude_options.expiration = true",
+		}},
+		{name: "an unknown exclude option is checked later", filter: func() *providerschema.ReplicationFilter {
+			filter := testKeyFilter(false, false, true, true)
+			filter.DocumentExcludeOptions.Deletion = types.BoolUnknown()
+			filter.DocumentExcludeOptions.Expiration = types.BoolUnknown()
+			return filter
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			model := emptyReplicationModel()
+			model.OrganizationId = types.StringValue(testOrgID)
+			model.ProjectId = types.StringValue(testProjectID)
+			model.ClusterId = types.StringValue(testClusterID)
+			model.SourceBucket = types.StringValue("c291cmNl")
+			model.Target = &providerschema.ReplicationTarget{
+				Cluster: types.StringValue("cluster-2"), Bucket: types.StringValue("dGVzdA=="), Type: types.StringNull(),
+			}
+			model.Filter = tt.filter()
+
+			raw := replicationStateFrom(t, ctx, model).Raw
+			req := resource.ValidateConfigRequest{Config: tfsdk.Config{Schema: ReplicationSchema(), Raw: raw}}
+			resp := resource.ValidateConfigResponse{}
+
+			(&Replication{}).ValidateConfig(ctx, req, &resp)
+
+			if len(tt.wantErr) == 0 {
+				assertNoDiags(t, resp.Diagnostics)
+				return
+			}
+			require.Len(t, resp.Diagnostics.Errors(), len(tt.wantErr))
+			for i, want := range tt.wantErr {
+				assert.Contains(t, resp.Diagnostics.Errors()[i].Detail(), want)
+			}
+		})
+	}
+}
+
 func TestReplicationValidateConfigConflictLogging(t *testing.T) {
 	ctx := context.Background()
 	ruleType := types.ObjectType{AttrTypes: providerschema.ReplicationLoggingRule{}.AttributeTypes()}
@@ -1277,6 +1345,25 @@ func testConflictLogging() *providerschema.ReplicationConflictLogging {
 }
 
 // testReplicationRequestModel is a plan with one mapping and a filter, for the request builders.
+// testKeyFilter is a filter with a key expression, the deletion and expiration exclude options,
+// and the two key filter flags.
+func testKeyFilter(deletion, expiration, applyToDeletions, applyToExpirations bool) *providerschema.ReplicationFilter {
+	return &providerschema.ReplicationFilter{
+		DocumentExcludeOptions: &providerschema.ReplicationDocumentExcludeOptions{
+			Deletion:   types.BoolValue(deletion),
+			Expiration: types.BoolValue(expiration),
+			TTL:        types.BoolValue(false),
+			Binary:     types.BoolValue(false),
+		},
+		Expressions: &providerschema.ReplicationFilterExpressions{
+			RegEx:              types.StringValue("^k"),
+			SkipRestream:       types.BoolValue(false),
+			ApplyToDeletions:   types.BoolValue(applyToDeletions),
+			ApplyToExpirations: types.BoolValue(applyToExpirations),
+		},
+	}
+}
+
 func testReplicationRequestModel(t *testing.T) providerschema.Replication {
 	t.Helper()
 	return providerschema.Replication{
@@ -1295,8 +1382,10 @@ func testReplicationRequestModel(t *testing.T) providerschema.Replication {
 		Filter: &providerschema.ReplicationFilter{
 			DocumentExcludeOptions: allFalseDocumentExcludeOptions(),
 			Expressions: &providerschema.ReplicationFilterExpressions{
-				RegEx:        types.StringValue("^a"),
-				SkipRestream: types.BoolValue(false),
+				RegEx:              types.StringValue("^a"),
+				SkipRestream:       types.BoolValue(false),
+				ApplyToDeletions:   types.BoolValue(false),
+				ApplyToExpirations: types.BoolValue(false),
 			},
 		},
 	}
@@ -1351,6 +1440,13 @@ func TestCreateReplicationRequestMobileSyncModeAndConflictLogging(t *testing.T) 
 			change: func(plan *providerschema.Replication) { plan.ForwardLocalOnly = types.BoolValue(true) },
 			want:   map[string]string{"forwardLocalOnly": `true`},
 		},
+		{
+			name:   "a key filter flag is sent only when it is true",
+			change: func(plan *providerschema.Replication) { plan.Filter = testKeyFilter(true, true, true, false) },
+			want: map[string]string{"filter": `{
+				"documentExcludeOptions": {"deletion": true, "expiration": true, "ttl": false, "binary": false},
+				"expressions": {"regEx": "^k", "skipRestream": false, "applyToDeletions": true}}`},
+		},
 	}
 
 	for _, tt := range tests {
@@ -1374,6 +1470,10 @@ func TestCreateReplicationRequestMobileSyncModeAndConflictLogging(t *testing.T) 
 				}
 				require.Contains(t, fields, key)
 				assert.JSONEq(t, want, string(fields[key]))
+			}
+			// The request model always has a filter, so it is checked only when the case expects one.
+			if want, ok := tt.want["filter"]; ok {
+				assert.JSONEq(t, want, string(fields["filter"]))
 			}
 		})
 	}
@@ -1442,14 +1542,52 @@ func TestUpdateReplicationRequest(t *testing.T) {
 				plan.Filter = &providerschema.ReplicationFilter{
 					DocumentExcludeOptions: allFalseDocumentExcludeOptions(),
 					Expressions: &providerschema.ReplicationFilterExpressions{
-						RegEx:        types.StringValue("^b"),
-						SkipRestream: types.BoolValue(true),
+						RegEx:              types.StringValue("^b"),
+						SkipRestream:       types.BoolValue(true),
+						ApplyToDeletions:   types.BoolValue(false),
+						ApplyToExpirations: types.BoolValue(false),
 					},
 				}
 			},
 			want: `{"priority": "medium", "networkUsageLimit": 0, "filter": {
 				"documentExcludeOptions": {"deletion": false, "expiration": false, "ttl": false, "binary": false},
 				"expressions": {"regEx": "^b", "skipRestream": true}}}`,
+		},
+		{
+			name:        "a key filter flag turned on sends the full filter with the flag",
+			changeState: func(state *providerschema.Replication) { state.Filter = testKeyFilter(true, true, false, false) },
+			change:      func(plan *providerschema.Replication) { plan.Filter = testKeyFilter(true, true, false, true) },
+			want: `{"priority": "medium", "networkUsageLimit": 0, "filter": {
+				"documentExcludeOptions": {"deletion": true, "expiration": true, "ttl": false, "binary": false},
+				"expressions": {"regEx": "^k", "skipRestream": false, "applyToExpirations": true}}}`,
+		},
+		{
+			name:        "a key filter flag turned off is sent as false, and an unchanged true flag is sent again",
+			changeState: func(state *providerschema.Replication) { state.Filter = testKeyFilter(true, true, true, true) },
+			change:      func(plan *providerschema.Replication) { plan.Filter = testKeyFilter(true, true, true, false) },
+			want: `{"priority": "medium", "networkUsageLimit": 0, "filter": {
+				"documentExcludeOptions": {"deletion": true, "expiration": true, "ttl": false, "binary": false},
+				"expressions": {"regEx": "^k", "skipRestream": false, "applyToDeletions": true, "applyToExpirations": false}}}`,
+		},
+		{
+			name:        "removed expressions turn off the key filter flags that are on",
+			changeState: func(state *providerschema.Replication) { state.Filter = testKeyFilter(true, true, true, false) },
+			change: func(plan *providerschema.Replication) {
+				plan.Filter = testKeyFilter(true, true, false, false)
+				plan.Filter.Expressions = nil
+			},
+			want: `{"priority": "medium", "networkUsageLimit": 0, "filter": {
+				"documentExcludeOptions": {"deletion": true, "expiration": true, "ttl": false, "binary": false},
+				"expressions": {"regEx": "", "skipRestream": false, "applyToDeletions": false}}}`,
+		},
+		{
+			name: "key filter flags with no value in state are false, so the filter is not sent again",
+			changeState: func(state *providerschema.Replication) {
+				state.Filter.Expressions.ApplyToDeletions = types.BoolNull()
+				state.Filter.Expressions.ApplyToExpirations = types.BoolNull()
+			},
+			change: func(*providerschema.Replication) {},
+			want:   `{"priority": "medium", "networkUsageLimit": 0}`,
 		},
 		{
 			name: "changed mobile sync mode is sent",

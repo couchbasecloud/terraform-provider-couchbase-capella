@@ -119,9 +119,9 @@ Read-Only:
 
 - `binary` (Boolean) - When true, binary documents are filtered.
  - **Default**: `false`
-- `deletion` (Boolean) - When true, deletions are filtered out.
+- `deletion` (Boolean) - When true, deletions are filtered out. If `expressions.applyToDeletions` is also true, deletions whose document key matches `expressions.regEx` are still replicated.
  - **Default**: `false`
-- `expiration` (Boolean) - When true, expirations are filtered out.
+- `expiration` (Boolean) - When true, expirations are filtered out. If `expressions.applyToExpirations` is also true, expirations whose document key matches `expressions.regEx` are still replicated.
  - **Default**: `false`
 - `ttl` (Boolean) - When true, TTL value is removed from the replicated documents.
  - **Default**: `false`
@@ -132,6 +132,10 @@ Read-Only:
 
 Read-Only:
 
+- `apply_to_deletions` (Boolean) - When true, `regEx` is also applied to deletions, so a deletion is replicated only when its document key matches `regEx`. Requires `documentExcludeOptions.deletion` to be true and a `regEx` that references only the document key. Supported syntax: `META().id` comparisons (=, <, <=, >, >=), `REGEXP_CONTAINS(META().id, "pattern")`, NOT variants, and AND/OR combinations. Parenthesized expressions are not supported. Available in Couchbase Server 7.6.10 and later 7.6 releases, 8.0.1 and later 8.0 releases, and 8.5.0 and later.
+ - **Default**: `false`
+- `apply_to_expirations` (Boolean) - When true, `regEx` is also applied to expirations, so an expiration is replicated only when its document key matches `regEx`. Requires `documentExcludeOptions.expiration` to be true and a `regEx` that references only the document key. Supported syntax: `META().id` comparisons (=, <, <=, >, >=), `REGEXP_CONTAINS(META().id, "pattern")`, NOT variants, and AND/OR combinations. Parenthesized expressions are not supported. Available in Couchbase Server 7.6.10 and later 7.6 releases, 8.0.1 and later 8.0 releases, and 8.5.0 and later.
+ - **Default**: `false`
 - `reg_ex` (String) - Filter expression to match documents.
 
 

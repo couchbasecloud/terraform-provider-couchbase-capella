@@ -110,6 +110,8 @@ func (r *Replication) ValidateConfig(ctx context.Context, req resource.ValidateC
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("mobile_sync_mode"), &mobileSyncMode)...)
 	var forwardLocalOnly types.Bool
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("forward_local_only"), &forwardLocalOnly)...)
+	var filter types.Object
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("filter"), &filter)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -148,7 +150,41 @@ func (r *Replication) ValidateConfig(ctx context.Context, req resource.ValidateC
 	}
 
 	validateMappingsConfig(ctx, mappings, &resp.Diagnostics)
+	validateFilterConfig(ctx, filter, &resp.Diagnostics)
 	validateConflictLoggingConfig(ctx, conflictLogging, &resp.Diagnostics)
+}
+
+// validateFilterConfig rejects a key filter flag whose document exclude option is not true. A value
+// that is not known yet is not checked. reg_ex is required by the schema, so it is not checked here.
+func validateFilterConfig(ctx context.Context, value types.Object, diags *diag.Diagnostics) {
+	if value.IsNull() || value.IsUnknown() {
+		return
+	}
+
+	var filter providerschema.ReplicationFilter
+	if d := value.As(ctx, &filter, basetypes.ObjectAsOptions{}); d.HasError() {
+		diags.Append(d...)
+		return
+	}
+	if filter.Expressions == nil {
+		return
+	}
+
+	// A null document_exclude_options or flag means false.
+	var deletion, expiration types.Bool
+	if filter.DocumentExcludeOptions != nil {
+		deletion, expiration = filter.DocumentExcludeOptions.Deletion, filter.DocumentExcludeOptions.Expiration
+	}
+
+	expressionsPath := path.Root("filter").AtName("expressions")
+	if filter.Expressions.ApplyToDeletions.ValueBool() && !deletion.IsUnknown() && !deletion.ValueBool() {
+		diags.AddAttributeError(expressionsPath.AtName("apply_to_deletions"), "Invalid Replication Filter",
+			"filter.expressions.apply_to_deletions = true needs filter.document_exclude_options.deletion = true.")
+	}
+	if filter.Expressions.ApplyToExpirations.ValueBool() && !expiration.IsUnknown() && !expiration.ValueBool() {
+		diags.AddAttributeError(expressionsPath.AtName("apply_to_expirations"), "Invalid Replication Filter",
+			"filter.expressions.apply_to_expirations = true needs filter.document_exclude_options.expiration = true.")
+	}
 }
 
 // validateMappingsConfig rejects mappings that map the same scope or collection more than once.
@@ -805,6 +841,7 @@ func updateReplicationRequest(ctx context.Context, plan, state providerschema.Re
 
 	if !replicationFiltersEqual(plan.Filter, state.Filter) {
 		request.Filter = fullReplicationFilterRequest(plan.Filter)
+		clearKeyFilterFlags(request.Filter.Expressions, filterExpressions(state.Filter))
 	}
 
 	if !plan.MobileSyncMode.IsUnknown() && !plan.MobileSyncMode.Equal(state.MobileSyncMode) {
@@ -907,11 +944,45 @@ func documentExcludeOptionsRequest(options *providerschema.ReplicationDocumentEx
 	}
 }
 
+// filterExpressionsRequest converts the expressions. A key filter flag is sent only when it is true,
+// so a filter without them works on a cluster that does not have them.
 func filterExpressionsRequest(expressions *providerschema.ReplicationFilterExpressions) *replicationapi.FilterExpressions {
 	return &replicationapi.FilterExpressions{
-		RegEx:        expressions.RegEx.ValueString(),
-		SkipRestream: expressions.SkipRestream.ValueBool(),
+		RegEx:              expressions.RegEx.ValueString(),
+		SkipRestream:       expressions.SkipRestream.ValueBool(),
+		ApplyToDeletions:   truePointer(expressions.ApplyToDeletions),
+		ApplyToExpirations: truePointer(expressions.ApplyToExpirations),
 	}
+}
+
+// clearKeyFilterFlags sends false for a key filter flag that is true in state but not in the update
+// request. An omitted flag keeps its value on the server, so it has to be sent to turn it off.
+func clearKeyFilterFlags(request *replicationapi.FilterExpressions, state *providerschema.ReplicationFilterExpressions) {
+	if state == nil {
+		return
+	}
+	off := false
+	if request.ApplyToDeletions == nil && state.ApplyToDeletions.ValueBool() {
+		request.ApplyToDeletions = &off
+	}
+	if request.ApplyToExpirations == nil && state.ApplyToExpirations.ValueBool() {
+		request.ApplyToExpirations = &off
+	}
+}
+
+func filterExpressions(filter *providerschema.ReplicationFilter) *providerschema.ReplicationFilterExpressions {
+	if filter == nil {
+		return nil
+	}
+	return filter.Expressions
+}
+
+// truePointer returns a pointer to true when value is true, and nil otherwise.
+func truePointer(value types.Bool) *bool {
+	if !value.ValueBool() {
+		return nil
+	}
+	return value.ValueBoolPointer()
 }
 
 func replicationFiltersEqual(a, b *providerschema.ReplicationFilter) bool {
@@ -934,7 +1005,11 @@ func filterExpressionsEqual(a, b *providerschema.ReplicationFilterExpressions) b
 	if a == nil || b == nil {
 		return a == nil && b == nil
 	}
-	return a.RegEx.Equal(b.RegEx) && a.SkipRestream.Equal(b.SkipRestream)
+	// A null key filter flag (from a provider version without it) is false, so the filter is not
+	// sent again, which would restart the replication.
+	return a.RegEx.Equal(b.RegEx) && a.SkipRestream.Equal(b.SkipRestream) &&
+		a.ApplyToDeletions.ValueBool() == b.ApplyToDeletions.ValueBool() &&
+		a.ApplyToExpirations.ValueBool() == b.ApplyToExpirations.ValueBool()
 }
 
 // conflictLoggingRequest builds the conflictLogging field of a create or update request from the

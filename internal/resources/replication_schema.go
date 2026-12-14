@@ -114,6 +114,8 @@ func ReplicationSchema() schema.Schema {
 	regEx.Validators = append(regEx.Validators, stringvalidator.RegexMatches(nonBlankPattern, "must not be only spaces"))
 	capellaschema.AddAttr(expressionAttrs, "reg_ex", replicationBuilder, regEx)
 	capellaschema.AddAttr(expressionAttrs, "skip_restream", replicationBuilder, boolDefaultAttribute(false, optional, computed))
+	capellaschema.AddAttr(expressionAttrs, "apply_to_deletions", replicationBuilder, boolDefaultAttribute(false, optional, computed))
+	capellaschema.AddAttr(expressionAttrs, "apply_to_expirations", replicationBuilder, boolDefaultAttribute(false, optional, computed))
 
 	filterAttrs := make(map[string]schema.Attribute)
 	documentExcludeOptions := &schema.SingleNestedAttribute{

@@ -102,6 +102,8 @@ func computedReplicationFilterAttribute() *schema.SingleNestedAttribute {
 
 	expressionAttrs := make(map[string]schema.Attribute)
 	capellaschema.AddAttr(expressionAttrs, "reg_ex", replicationBuilder, computedString())
+	capellaschema.AddAttr(expressionAttrs, "apply_to_deletions", replicationBuilder, computedBool())
+	capellaschema.AddAttr(expressionAttrs, "apply_to_expirations", replicationBuilder, computedBool())
 
 	filterAttrs := make(map[string]schema.Attribute)
 	documentExcludeOptions := &schema.SingleNestedAttribute{

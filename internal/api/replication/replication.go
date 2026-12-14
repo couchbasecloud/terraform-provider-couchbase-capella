@@ -77,8 +77,8 @@ type CollectionMapping struct {
 //
 // On update the server sets only the keys that are present, so a request must
 // send the full shape to clear a part that was removed. On GET the server drops
-// expressions when regEx is empty, drops documentExcludeOptions when all four
-// flags are false, and never returns skipRestream.
+// expressions when regEx is empty and both key filter flags are false, drops
+// documentExcludeOptions when all four flags are false, and never returns skipRestream.
 type Filter struct {
 	DocumentExcludeOptions *DocumentExcludeOptions `json:"documentExcludeOptions,omitempty"`
 	Expressions            *FilterExpressions      `json:"expressions,omitempty"`
@@ -99,6 +99,12 @@ type FilterExpressions struct {
 
 	// SkipRestream is only sent; GET does not return it.
 	SkipRestream bool `json:"skipRestream"`
+
+	// ApplyToDeletions and ApplyToExpirations also apply RegEx to deletions or expirations. Each
+	// needs the matching DocumentExcludeOptions flag set to true. GET omits them when Couchbase
+	// Server does not report them.
+	ApplyToDeletions   *bool `json:"applyToDeletions,omitempty"`
+	ApplyToExpirations *bool `json:"applyToExpirations,omitempty"`
 }
 
 // UpdateReplicationRequest is the payload sent to the V4 Capella Public API to

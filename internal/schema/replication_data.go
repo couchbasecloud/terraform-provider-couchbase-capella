@@ -53,7 +53,9 @@ type ReplicationDataFilter struct {
 
 // ReplicationDataFilterExpressions is the filter expression of the replication data source.
 type ReplicationDataFilterExpressions struct {
-	RegEx types.String `tfsdk:"reg_ex"`
+	RegEx              types.String `tfsdk:"reg_ex"`
+	ApplyToDeletions   types.Bool   `tfsdk:"apply_to_deletions"`
+	ApplyToExpirations types.Bool   `tfsdk:"apply_to_expirations"`
 }
 
 // NewReplicationData builds the data source state from a GET response. It uses NewReplication with no
@@ -99,7 +101,11 @@ func newReplicationDataFilter(filter *ReplicationFilter) *ReplicationDataFilter 
 
 	dataFilter := &ReplicationDataFilter{DocumentExcludeOptions: filter.DocumentExcludeOptions}
 	if filter.Expressions != nil {
-		dataFilter.Expressions = &ReplicationDataFilterExpressions{RegEx: filter.Expressions.RegEx}
+		dataFilter.Expressions = &ReplicationDataFilterExpressions{
+			RegEx:              filter.Expressions.RegEx,
+			ApplyToDeletions:   filter.Expressions.ApplyToDeletions,
+			ApplyToExpirations: filter.Expressions.ApplyToExpirations,
+		}
 	}
 	return dataFilter
 }

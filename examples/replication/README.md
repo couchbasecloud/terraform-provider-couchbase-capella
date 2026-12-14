@@ -49,6 +49,28 @@ Before you set it to true:
 - Cross cluster versioning must be on for the source and target buckets, and on every other bucket in the mesh. Capella does not turn it on for `forward_local_only`. Otherwise the create or update fails with a 412 error.
 - `mobile_sync_mode` must not be `active`. Terraform rejects the combination at plan time.
 
+# Key filter on deletions and expirations
+
+By default, `filter.expressions.reg_ex` applies only to document changes. `document_exclude_options.deletion = true` stops every deletion, and `expiration = true` stops every expiration. To replicate the deletions or expirations of some documents only, set `apply_to_deletions` or `apply_to_expirations` to true in `filter.expressions`. The expression then also applies to them, so a deletion or expiration is replicated only when its document key matches.
+
+```hcl
+filter = {
+  document_exclude_options = {
+    deletion   = true
+    expiration = true
+  }
+  expressions = {
+    reg_ex               = "REGEXP_CONTAINS(META().id, '^airline_')"
+    apply_to_deletions   = true
+    apply_to_expirations = true
+  }
+}
+```
+
+- `apply_to_deletions` needs `document_exclude_options.deletion = true`, and `apply_to_expirations` needs `document_exclude_options.expiration = true`. Terraform checks this at plan time.
+- The expression may use the document key only: `META().id` comparisons, `REGEXP_CONTAINS(META().id, "pattern")`, their `NOT` forms, and `AND` and `OR`. The API rejects any other expression.
+- It needs Couchbase Server 7.6.10 or a later 7.6 release, 8.0.1 or a later 8.0 release, or 8.5.0 or later.
+
 # Example Walkthrough
 
 In this example, we are going to do the following.
@@ -128,8 +150,10 @@ Terraform will perform the following actions:
               + ttl        = true
             }
           + expressions              = {
-              + reg_ex        = "REGEXP_CONTAINS(META().id, '^airline_')"
-              + skip_restream = false
+              + apply_to_deletions   = false
+              + apply_to_expirations = false
+              + reg_ex               = "REGEXP_CONTAINS(META().id, '^airline_')"
+              + skip_restream        = false
             }
         }
       + forward_local_only     = false
@@ -228,8 +252,10 @@ Changes to Outputs:
               + ttl        = true
             }
           + expressions              = {
-              + reg_ex        = "REGEXP_CONTAINS(META().id, '^airline_')"
-              + skip_restream = false
+              + apply_to_deletions   = false
+              + apply_to_expirations = false
+              + reg_ex               = "REGEXP_CONTAINS(META().id, '^airline_')"
+              + skip_restream        = false
             }
         }
       + forward_local_only     = false
@@ -345,8 +371,10 @@ Terraform will perform the following actions:
               + ttl        = true
             }
           + expressions              = {
-              + reg_ex        = "REGEXP_CONTAINS(META().id, '^airline_')"
-              + skip_restream = false
+              + apply_to_deletions   = false
+              + apply_to_expirations = false
+              + reg_ex               = "REGEXP_CONTAINS(META().id, '^airline_')"
+              + skip_restream        = false
             }
         }
       + forward_local_only     = false
@@ -445,8 +473,10 @@ Changes to Outputs:
               + ttl        = true
             }
           + expressions              = {
-              + reg_ex        = "REGEXP_CONTAINS(META().id, '^airline_')"
-              + skip_restream = false
+              + apply_to_deletions   = false
+              + apply_to_expirations = false
+              + reg_ex               = "REGEXP_CONTAINS(META().id, '^airline_')"
+              + skip_restream        = false
             }
         }
       + forward_local_only     = false
@@ -627,6 +657,8 @@ new_replication = {
       "ttl" = true
     }
     "expressions" = {
+      "apply_to_deletions" = false
+      "apply_to_expirations" = false
       "reg_ex" = "REGEXP_CONTAINS(META().id, '^airline_')"
       "skip_restream" = false
     }
@@ -722,6 +754,8 @@ $ terraform output new_replication
       "ttl" = true
     }
     "expressions" = {
+      "apply_to_deletions" = false
+      "apply_to_expirations" = false
       "reg_ex" = "REGEXP_CONTAINS(META().id, '^airline_')"
       "skip_restream" = false
     }
@@ -1101,6 +1135,8 @@ new_replication = {
       "ttl" = true
     }
     "expressions" = {
+      "apply_to_deletions" = false
+      "apply_to_expirations" = false
       "reg_ex" = "REGEXP_CONTAINS(META().id, '^airline_')"
       "skip_restream" = false
     }
@@ -1328,6 +1364,8 @@ new_replication = {
       "ttl" = true
     }
     "expressions" = {
+      "apply_to_deletions" = false
+      "apply_to_expirations" = false
       "reg_ex" = "REGEXP_CONTAINS(META().id, '^airline_')"
       "skip_restream" = false
     }
@@ -1503,8 +1541,10 @@ Terraform will perform the following actions:
               - ttl        = true -> null
             } -> null
           - expressions              = {
-              - reg_ex        = "REGEXP_CONTAINS(META().id, '^airline_')" -> null
-              - skip_restream = false -> null
+              - apply_to_deletions   = false -> null
+              - apply_to_expirations = false -> null
+              - reg_ex               = "REGEXP_CONTAINS(META().id, '^airline_')" -> null
+              - skip_restream        = false -> null
             } -> null
         } -> null
       - forward_local_only  = false -> null
@@ -1666,8 +1706,10 @@ Changes to Outputs:
               - ttl        = true
             }
           - expressions              = {
-              - reg_ex        = "REGEXP_CONTAINS(META().id, '^airline_')"
-              - skip_restream = false
+              - apply_to_deletions   = false
+              - apply_to_expirations = false
+              - reg_ex               = "REGEXP_CONTAINS(META().id, '^airline_')"
+              - skip_restream        = false
             }
         }
       - forward_local_only     = false

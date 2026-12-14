@@ -48,6 +48,7 @@ func allFalseExcludeOptions() *ReplicationDocumentExcludeOptions {
 
 func TestNewReplicationFilter(t *testing.T) {
 	deletionOnly := &replicationapi.DocumentExcludeOptions{Deletion: true}
+	on, off := true, false
 
 	tests := []struct {
 		name  string
@@ -69,20 +70,42 @@ func TestNewReplicationFilter(t *testing.T) {
 					Deletion: types.BoolValue(true), Expiration: types.BoolValue(false),
 					TTL: types.BoolValue(false), Binary: types.BoolValue(false),
 				},
-				Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(false)},
+				Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(false),
+					ApplyToDeletions: types.BoolValue(false), ApplyToExpirations: types.BoolValue(false)},
 			},
 		},
 		{
-			name:  "skip_restream is kept from prior because GET never returns it",
-			api:   &replicationapi.Filter{Expressions: &replicationapi.FilterExpressions{RegEx: "^a"}},
-			prior: &ReplicationFilter{Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(true)}},
-			want:  &ReplicationFilter{Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(true)}},
+			name: "key filter flags from the API are mapped",
+			api: &replicationapi.Filter{
+				DocumentExcludeOptions: &replicationapi.DocumentExcludeOptions{Deletion: true, Expiration: true},
+				Expressions: &replicationapi.FilterExpressions{
+					RegEx: "^a", ApplyToDeletions: &on, ApplyToExpirations: &off,
+				},
+			},
+			want: &ReplicationFilter{
+				DocumentExcludeOptions: &ReplicationDocumentExcludeOptions{
+					Deletion: types.BoolValue(true), Expiration: types.BoolValue(true),
+					TTL: types.BoolValue(false), Binary: types.BoolValue(false),
+				},
+				Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(false),
+					ApplyToDeletions: types.BoolValue(true), ApplyToExpirations: types.BoolValue(false)},
+			},
 		},
 		{
-			name:  "all-false exclude options dropped by the API are kept from prior",
-			api:   &replicationapi.Filter{Expressions: &replicationapi.FilterExpressions{RegEx: "^a"}},
-			prior: &ReplicationFilter{DocumentExcludeOptions: allFalseExcludeOptions(), Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(false)}},
-			want:  &ReplicationFilter{DocumentExcludeOptions: allFalseExcludeOptions(), Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(false)}},
+			name: "skip_restream is kept from prior because GET never returns it",
+			api:  &replicationapi.Filter{Expressions: &replicationapi.FilterExpressions{RegEx: "^a"}},
+			prior: &ReplicationFilter{Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(true),
+				ApplyToDeletions: types.BoolValue(false), ApplyToExpirations: types.BoolValue(false)}},
+			want: &ReplicationFilter{Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(true),
+				ApplyToDeletions: types.BoolValue(false), ApplyToExpirations: types.BoolValue(false)}},
+		},
+		{
+			name: "all-false exclude options dropped by the API are kept from prior",
+			api:  &replicationapi.Filter{Expressions: &replicationapi.FilterExpressions{RegEx: "^a"}},
+			prior: &ReplicationFilter{DocumentExcludeOptions: allFalseExcludeOptions(), Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(false),
+				ApplyToDeletions: types.BoolValue(false), ApplyToExpirations: types.BoolValue(false)}},
+			want: &ReplicationFilter{DocumentExcludeOptions: allFalseExcludeOptions(), Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(false),
+				ApplyToDeletions: types.BoolValue(false), ApplyToExpirations: types.BoolValue(false)}},
 		},
 		{
 			name:  "a filter with only defaults dropped by the API is kept from prior",
@@ -100,9 +123,10 @@ func TestNewReplicationFilter(t *testing.T) {
 			want:  &ReplicationFilter{},
 		},
 		{
-			name:  "expressions that the API dropped show as drift",
-			prior: &ReplicationFilter{Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(false)}},
-			want:  &ReplicationFilter{},
+			name: "expressions that the API dropped show as drift",
+			prior: &ReplicationFilter{Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(false),
+				ApplyToDeletions: types.BoolValue(false), ApplyToExpirations: types.BoolValue(false)}},
+			want: &ReplicationFilter{},
 		},
 	}
 
