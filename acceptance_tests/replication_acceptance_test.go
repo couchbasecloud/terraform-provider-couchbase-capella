@@ -623,15 +623,19 @@ func TestAccReplicationResourceConflictLogging(t *testing.T) {
 }
 
 // TestAccReplicationResourceConflictLoggingPause sets the conflict pause values, reads them through the
-// data source, imports, checks that leaving them out keeps the stored values, and turns pausing off with
-// 0 and 0. It needs Couchbase Server 8.0.4 or later.
+// data source, imports, and checks that the stored values are kept when the config leaves them out and
+// when conflict_logging is removed and added back without them. It then turns pausing off with 0 and 0.
+// It needs Couchbase Server 8.0.4 or later.
 func TestAccReplicationResourceConflictLoggingPause(t *testing.T) {
 	requireConflictLoggingPauseServerVersion(t)
 	requireReplicationAnchor(t)
 	buckets := newReplicationTestBuckets(true)
 	buckets.log = randomStringWithPrefix("tf_acc_repl_log_")
-	settings := func(conflictLogging string) string {
-		return testAccReplicationConfig(buckets, replicationMobileActive+conflictLogging) + testAccReplicationDataSourceConfig()
+	config := func(conflictLogging string) string {
+		return testAccReplicationConfig(buckets, replicationMobileActive+conflictLogging)
+	}
+	withDataSource := func(conflictLogging string) string {
+		return config(conflictLogging) + testAccReplicationDataSourceConfig()
 	}
 	checkPause := func(threshold, duration string) resource.TestCheckFunc {
 		return resource.ComposeAggregateTestCheckFunc(
@@ -640,6 +644,11 @@ func TestAccReplicationResourceConflictLoggingPause(t *testing.T) {
 			resource.TestCheckResourceAttr(testAccReplicationDataSourceReference, "conflict_logging.pause_threshold", threshold),
 			resource.TestCheckResourceAttr(testAccReplicationDataSourceReference, "conflict_logging.monitor_duration_in_seconds", duration),
 		)
+	}
+	expectUpdate := resource.ConfigPlanChecks{
+		PreApply: []plancheck.PlanCheck{
+			plancheck.ExpectResourceAction(testAccReplicationReference, plancheck.ResourceActionUpdate),
+		},
 	}
 
 	resource.Test(t, resource.TestCase{
@@ -652,31 +661,48 @@ func TestAccReplicationResourceConflictLoggingPause(t *testing.T) {
 				Check:     testAccCheckReplicationClustersHealthy(),
 			},
 			{
-				Config: settings(fmt.Sprintf(replicationConflictLoggingPause, 1000, 60)),
+				Config: config(fmt.Sprintf(replicationConflictLoggingPause, 1000, 60)),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					// A create can leave both clusters in the Peering state. Wait before the post-apply refresh.
 					testAccCheckReplicationClustersHealthy(),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.disabled", "false"),
-					checkPause("1000", "60"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.pause_threshold", "1000"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.monitor_duration_in_seconds", "60"),
 				),
+			},
+			{
+				// The data source fails while a cluster is not healthy, so it is read only after the wait above.
+				Config: withDataSource(fmt.Sprintf(replicationConflictLoggingPause, 1000, 60)),
+				Check:  checkPause("1000", "60"),
 			},
 			testAccReplicationImportStep(),
 			{
 				// Values that are not set keep the ones in state, so there is nothing to change.
-				Config: settings(fmt.Sprintf(replicationConflictLogging, "false")),
+				Config: withDataSource(fmt.Sprintf(replicationConflictLogging, "false")),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
 				},
 				Check: checkPause("1000", "60"),
 			},
 			{
-				Config: settings(fmt.Sprintf(replicationConflictLoggingPause, 0, 0)),
-				ConfigPlanChecks: resource.ConfigPlanChecks{
-					PreApply: []plancheck.PlanCheck{
-						plancheck.ExpectResourceAction(testAccReplicationReference, plancheck.ResourceActionUpdate),
-					},
-				},
-				Check: checkPause("0", "0"),
+				// Removing conflict_logging clears the configuration, but the API keeps the pause values.
+				Config:           withDataSource(""),
+				ConfigPlanChecks: expectUpdate,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckNoResourceAttr(testAccReplicationReference, "conflict_logging.%"),
+					resource.TestCheckNoResourceAttr(testAccReplicationDataSourceReference, "conflict_logging.%"),
+				),
+			},
+			{
+				// Added back without pause values, the block reads the values the API kept.
+				Config:           withDataSource(fmt.Sprintf(replicationConflictLogging, "false")),
+				ConfigPlanChecks: expectUpdate,
+				Check:            checkPause("1000", "60"),
+			},
+			{
+				Config:           withDataSource(fmt.Sprintf(replicationConflictLoggingPause, 0, 0)),
+				ConfigPlanChecks: expectUpdate,
+				Check:            checkPause("0", "0"),
 			},
 		},
 	})
