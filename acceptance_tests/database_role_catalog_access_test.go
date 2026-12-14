@@ -97,8 +97,8 @@ func getClusterServerVersion() (string, error) {
 	return clusterServerVersion.version, clusterServerVersion.err
 }
 
-// versionAtLeast reports whether a MAJOR.MINOR[.PATCH] version is at least min.
-func versionAtLeast(version string, min [2]int) (bool, error) {
+// versionAtLeast reports whether a MAJOR.MINOR[.PATCH] version is at least minVersion.
+func versionAtLeast(version string, minVersion [2]int) (bool, error) {
 	parts := strings.SplitN(version, ".", 3)
 	if len(parts) < 2 {
 		return false, fmt.Errorf("expected MAJOR.MINOR, got %q", version)
@@ -111,10 +111,10 @@ func versionAtLeast(version string, min [2]int) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if major != min[0] {
-		return major > min[0], nil
+	if major != minVersion[0] {
+		return major > minVersion[0], nil
 	}
-	return minor >= min[1], nil
+	return minor >= minVersion[1], nil
 }
 
 // TestAccDatabaseRoleCatalogAccess covers create, import, update and
