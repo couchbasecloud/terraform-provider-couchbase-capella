@@ -148,6 +148,26 @@ func testAccDatabaseRoleDeleteOOB(resourceReference string) resource.TestCheckFu
 	}
 }
 
+// testAccDatabaseRoleUpdateAccessOOB replaces the access of the role behind
+// resourceReference directly through the V4 API, simulating a change made outside
+// Terraform so the next refresh must report it as drift.
+func testAccDatabaseRoleUpdateAccessOOB(resourceReference string, access []api.Access) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		attrs := databaseRoleAttrsFromState(s, resourceReference)
+		if attrs == nil {
+			return fmt.Errorf("resource %s not found in state", resourceReference)
+		}
+		url := databaseRoleURL(attrs["organization_id"], attrs["project_id"], attrs["cluster_id"], attrs["id"])
+		// Description is left unset so the role keeps its current one.
+		body := api.UpdateDatabaseRoleRequest{Access: access}
+		cfg := api.EndpointCfg{Url: url, Method: http.MethodPut, SuccessStatus: http.StatusNoContent}
+		if _, err := globalClient.ExecuteWithRetry(context.Background(), cfg, body, globalToken, nil); err != nil {
+			return fmt.Errorf("out-of-band access update of %s failed: %w", resourceReference, err)
+		}
+		return nil
+	}
+}
+
 // testAccCheckResourceIDChanged asserts the resource was replaced rather than updated
 // in place between two steps, which is how requires-replace behaviour is verified.
 // It reads the id at check time and compares it with the id captured by a prior
@@ -190,8 +210,8 @@ func testAccCheckResourceIDChanged(resourceReference string, previous *string) r
 // Tests describe the grants they expect with accessShape instead and compare them as
 // an unordered collection. See AV-143880.
 //
-// The shape covers what these tests configure: at most one bucket per entry and at
-// most one scope per bucket. Granting several buckets in a single entry needs a
+// The shape covers what these tests configure: at most one bucket per entry, at
+// most one scope per bucket, and the catalogs and credentials of an entry. Granting several buckets in a single entry needs a
 // richer comparison than this.
 type accessShape struct {
 	// privileges is compared as a set, matching the schema attribute.
@@ -205,6 +225,12 @@ type accessShape struct {
 
 	// collections is nil when the grant stops at scope level.
 	collections []string
+
+	// catalogs is nil for an entry that grants no external catalogs.
+	catalogs []string
+
+	// credentials is nil for an entry that grants no external credentials.
+	credentials []string
 }
 
 // key renders the shape so that two shapes describing the same grant compare equal
@@ -215,6 +241,8 @@ func (s accessShape) key() string {
 		s.bucket,
 		s.scope,
 		strings.Join(sortedCopy(s.collections), ","),
+		strings.Join(sortedCopy(s.catalogs), ","),
+		strings.Join(sortedCopy(s.credentials), ","),
 	}, "|")
 }
 
@@ -273,6 +301,8 @@ func parseAccessShapes(attrs map[string]string) ([]accessShape, error) {
 			bucket:      attrs[bucket+"name"],
 			scope:       attrs[scope+"name"],
 			collections: elementsOf(attrs, scope+"collections"),
+			catalogs:    elementsOf(attrs, fmt.Sprintf("access.%d.resources.catalogs", i)),
+			credentials: elementsOf(attrs, fmt.Sprintf("access.%d.resources.credentials", i)),
 		}
 	}
 	return shapes, nil

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 
 	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/api"
@@ -160,11 +161,24 @@ func TestAccDatabaseRoleResourceWithCatalogAndCredentialAccess(t *testing.T) {
 					resource.TestCheckResourceAttr(resourceReference, "access.1.resources.credentials.0", credentialID),
 				),
 			},
+			// Import has no prior state to realign entry order against, so the two
+			// entries are compared order-independently (AV-143880).
 			{
-				ResourceName:      resourceReference,
-				ImportStateIdFunc: generateDatabaseRoleImportId(resourceReference),
-				ImportState:       true,
-				ImportStateVerify: true,
+				ResourceName:            resourceReference,
+				ImportStateIdFunc:       generateDatabaseRoleImportId(resourceReference),
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"access"},
+				ImportStateCheck: checkImportedAccess(
+					accessShape{
+						privileges: []string{"externalCatalogSelect"},
+						catalogs:   []string{"*"},
+					},
+					accessShape{
+						privileges:  []string{"credentialConsumer"},
+						credentials: []string{credentialID},
+					},
+				),
 			},
 			// Update: change the catalogs and keep the credential grant.
 			{
@@ -185,6 +199,56 @@ func TestAccDatabaseRoleResourceWithCatalogAndCredentialAccess(t *testing.T) {
 					resource.TestCheckResourceAttr(resourceReference, "access.#", "1"),
 					resource.TestCheckResourceAttr(resourceReference, "access.0.resources.catalogs.0", updatedCatalog),
 					resource.TestCheckNoResourceAttr(resourceReference, "access.0.resources.credentials"),
+				),
+			},
+		},
+	})
+}
+
+// TestAccDatabaseRoleCatalogDriftDetected checks that a catalog changed outside
+// Terraform is detected on refresh and reverted on apply (AV-155813). It needs a
+// Couchbase Server 8.5 cluster and an existing catalog named in ACC_EXTERNAL_CATALOG_NAME.
+func TestAccDatabaseRoleCatalogDriftDetected(t *testing.T) {
+	skipUnlessCatalogAccessEnabled(t)
+
+	catalogName := os.Getenv("ACC_EXTERNAL_CATALOG_NAME")
+	if catalogName == "" || catalogName == "*" {
+		t.Skip("ACC_EXTERNAL_CATALOG_NAME is not set to a named catalog")
+	}
+
+	resourceName := randomStringWithPrefix("tf_acc_role_catdrift_")
+	resourceReference := "couchbase-capella_database_role." + resourceName
+	config := testAccDatabaseRoleResourceConfigWithCatalogAccess(resourceName, `["*"]`, "")
+
+	resource.ParallelTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		CheckDestroy:             testAccCheckDatabaseRoleDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: config,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					testAccExistsDatabaseRoleResource(t, resourceReference),
+					resource.TestCheckResourceAttr(resourceReference, "access.0.resources.catalogs.0", "*"),
+					// Same privilege, different catalog: the flattened grants alone cannot tell them apart.
+					testAccDatabaseRoleUpdateAccessOOB(resourceReference, []api.Access{{
+						Privileges: []string{"externalCatalogSelect"},
+						Resources:  &api.AccessibleResources{Catalogs: []string{catalogName}},
+					}}),
+				),
+				ExpectNonEmptyPlan: true,
+			},
+			// Refresh must surface the out-of-band catalog and plan to revert it.
+			{
+				Config: config,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(resourceReference, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceReference, "access.#", "1"),
+					resource.TestCheckResourceAttr(resourceReference, "access.0.resources.catalogs.#", "1"),
+					resource.TestCheckResourceAttr(resourceReference, "access.0.resources.catalogs.0", "*"),
 				),
 			},
 		},
