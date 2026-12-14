@@ -361,9 +361,10 @@ func TestAccReplicationResourceMobileSyncModeUpdateNeedsECCV(t *testing.T) {
 	})
 }
 
-// TestAccReplicationResourceForwardLocalOnly turns forward_local_only on and off. Capella does not turn
-// on cross cluster versioning for it, so the replication is first created with mobile_sync_mode =
-// "active", which does, and then set back to off, because the two settings cannot be used together.
+// TestAccReplicationResourceForwardLocalOnly creates a replication with forward_local_only on, reads it
+// through the data source, imports it, and turns it off and on again. Capella does not turn on cross
+// cluster versioning for it, so a replication is first created with mobile_sync_mode = "active", which
+// does, and then removed. The buckets keep cross cluster versioning.
 func TestAccReplicationResourceForwardLocalOnly(t *testing.T) {
 	requireForwardLocalOnlyServerVersion(t)
 	requireReplicationAnchor(t)
@@ -384,28 +385,29 @@ func TestAccReplicationResourceForwardLocalOnly(t *testing.T) {
 					// A create can leave both clusters in the Peering state. Wait before the post-apply refresh.
 					testAccCheckReplicationClustersHealthy(),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "mobile_sync_mode", "active"),
-					resource.TestCheckResourceAttr(testAccReplicationReference, "forward_local_only", "false"),
 					testAccCheckReplicationBucketsECCV(t),
 				),
 			},
 			{
-				Config: testAccReplicationConfig(buckets, ""),
-				Check:  resource.TestCheckResourceAttr(testAccReplicationReference, "mobile_sync_mode", "off"),
+				// Removes the replication and keeps the buckets, which keep cross cluster versioning.
+				Config: testAccReplicationBucketsConfig(buckets),
+				Check:  testAccCheckReplicationClustersHealthy(),
 			},
 			{
-				Config: testAccReplicationConfig(buckets, replicationForwardLocalOnly),
-				ConfigPlanChecks: resource.ConfigPlanChecks{
-					PreApply: []plancheck.PlanCheck{
-						plancheck.ExpectResourceAction(testAccReplicationReference, plancheck.ResourceActionUpdate),
-					},
-				},
+				PreConfig: testAccPreConfigWaitForReplicationClusters(t),
+				Config:    testAccReplicationConfig(buckets, replicationForwardLocalOnly) + testAccReplicationDataSourceConfig(),
 				Check: resource.ComposeAggregateTestCheckFunc(
+					testAccCheckReplicationClustersHealthy(),
+					resource.TestCheckResourceAttrSet(testAccReplicationReference, "id"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "forward_local_only", "true"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "mobile_sync_mode", "off"),
+					resource.TestCheckResourceAttr(testAccReplicationDataSourceReference, "forward_local_only", "true"),
+					testAccCheckReplicationDataSourceMatchesResource("id", "forward_local_only", "mobile_sync_mode"),
 				),
 			},
 			testAccReplicationImportStep(),
 			{
+				// Removing it from the config sets it back to the default, false.
 				Config: testAccReplicationConfig(buckets, ""),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{
@@ -414,12 +416,21 @@ func TestAccReplicationResourceForwardLocalOnly(t *testing.T) {
 				},
 				Check: resource.TestCheckResourceAttr(testAccReplicationReference, "forward_local_only", "false"),
 			},
+			{
+				Config: testAccReplicationConfig(buckets, replicationForwardLocalOnly),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(testAccReplicationReference, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.TestCheckResourceAttr(testAccReplicationReference, "forward_local_only", "true"),
+			},
 		},
 	})
 }
 
-// TestAccReplicationResourceForwardLocalOnlyNeedsECCV checks that turning on forward_local_only fails
-// while cross cluster versioning is off on the buckets.
+// TestAccReplicationResourceForwardLocalOnlyNeedsECCV checks that a create and an update with
+// forward_local_only on both fail while cross cluster versioning is off on the buckets.
 func TestAccReplicationResourceForwardLocalOnlyNeedsECCV(t *testing.T) {
 	requireForwardLocalOnlyServerVersion(t)
 	requireReplicationAnchor(t)
@@ -435,7 +446,12 @@ func TestAccReplicationResourceForwardLocalOnlyNeedsECCV(t *testing.T) {
 				Check:     testAccCheckReplicationClustersHealthy(),
 			},
 			{
-				Config: testAccReplicationConfig(buckets, ""),
+				Config:      testAccReplicationConfig(buckets, replicationForwardLocalOnly),
+				ExpectError: replicationForwardLocalOnlyECCVError,
+			},
+			{
+				PreConfig: testAccPreConfigWaitForReplicationClusters(t),
+				Config:    testAccReplicationConfig(buckets, ""),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					// A create can leave both clusters in the Peering state. Wait before the post-apply refresh.
 					testAccCheckReplicationClustersHealthy(),
@@ -443,13 +459,18 @@ func TestAccReplicationResourceForwardLocalOnlyNeedsECCV(t *testing.T) {
 				),
 			},
 			{
-				Config: testAccReplicationConfig(buckets, replicationForwardLocalOnly),
-				// Terraform wraps long error messages, so the pattern allows any white space between the words.
-				ExpectError: regexp.MustCompile(`cross\s+cluster\s+versioning\s+to\s+be\s+enabled\s+on\s+the\s+source\s+bucket`),
+				Config:      testAccReplicationConfig(buckets, replicationForwardLocalOnly),
+				ExpectError: replicationForwardLocalOnlyECCVError,
 			},
 		},
 	})
 }
+
+// replicationForwardLocalOnlyECCVError matches the API's error for forward_local_only without cross
+// cluster versioning on the source bucket. An update gets the v4 412 message, and a failed async create
+// reports the create job's error. Terraform wraps long messages, so any white space is allowed.
+var replicationForwardLocalOnlyECCVError = regexp.MustCompile(`forwardLocalOnly\s+requires\s+(cross\s+cluster\s+` +
+	`versioning\s+to\s+be\s+enabled\s+on\s+the\s+source\s+bucket|source\s+bucket\s+to\s+have\s+enableCrossClusterVersioning)`)
 
 // TestAccReplicationResourceConflictLogging creates a replication with conflict logging and every rule
 // state, imports it, disables it, and removes it. It needs Couchbase Server 8.0 or later.
