@@ -86,6 +86,7 @@ func TestAccReplicationDataSource(t *testing.T) {
 						"target_scope": "inventory",
 					}),
 					resource.TestCheckResourceAttr(testAccReplicationDataSourceReference, "forward_local_only", "false"),
+					testAccCheckReplicationUnsetMemoryThrottler(testAccReplicationDataSourceReference),
 					resource.TestCheckResourceAttr(testAccReplicationDataSourceReference, "filter.expressions.apply_to_deletions", "false"),
 					resource.TestCheckResourceAttr(testAccReplicationDataSourceReference, "filter.expressions.apply_to_expirations", "false"),
 					resource.TestCheckResourceAttrSet(testAccReplicationDataSourceReference, "status"),

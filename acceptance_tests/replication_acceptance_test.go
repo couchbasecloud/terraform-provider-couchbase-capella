@@ -81,6 +81,7 @@ func TestAccReplicationResource(t *testing.T) {
 					resource.TestCheckResourceAttr(testAccReplicationReference, "priority", "high"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "network_usage_limit", "0"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "forward_local_only", "false"),
+					testAccCheckReplicationUnsetMemoryThrottler(testAccReplicationReference),
 					resource.TestCheckNoResourceAttr(testAccReplicationReference, "reverse_replication_id"),
 					resource.TestCheckNoResourceAttr(testAccReplicationReference, "mappings.#"),
 					resource.TestCheckNoResourceAttr(testAccReplicationReference, "filter.%"),
@@ -1058,12 +1059,32 @@ func testAccPreConfigWaitForReplicationClusters(t *testing.T) func() {
 // throttler settings need.
 func requireMemoryThrottlerServerVersion(t *testing.T) {
 	t.Helper()
+	if !hasMemoryThrottler() {
+		t.Skipf("the memory throttler settings need Couchbase Server 8.5 or later, and TF_VAR_server_version is %q", globalServerVersion)
+	}
+}
+
+// hasMemoryThrottler reports whether the clusters are on Couchbase Server 8.5 or later.
+func hasMemoryThrottler() bool {
 	majorText, minorText, _ := strings.Cut(globalServerVersion, ".")
 	major, majorErr := strconv.Atoi(majorText)
 	minor, minorErr := strconv.Atoi(minorText)
-	if majorErr != nil || minorErr != nil || major < 8 || (major == 8 && minor < 5) {
-		t.Skipf("the memory throttler settings need Couchbase Server 8.5 or later, and TF_VAR_server_version is %q", globalServerVersion)
+	return majorErr == nil && minorErr == nil && (major > 8 || (major == 8 && minor >= 5))
+}
+
+// testAccCheckReplicationUnsetMemoryThrottler checks a replication that never set the memory throttler
+// settings. Couchbase Server 8.5 and later return values for them, and older versions do not have them.
+func testAccCheckReplicationUnsetMemoryThrottler(reference string) resource.TestCheckFunc {
+	if !hasMemoryThrottler() {
+		return resource.ComposeAggregateTestCheckFunc(
+			resource.TestCheckNoResourceAttr(reference, "dcp_flow_control_throttle"),
+			resource.TestCheckNoResourceAttr(reference, "component_events_chan_length"),
+		)
 	}
+	return resource.ComposeAggregateTestCheckFunc(
+		resource.TestCheckResourceAttrSet(reference, "dcp_flow_control_throttle"),
+		resource.TestCheckResourceAttrSet(reference, "component_events_chan_length"),
+	)
 }
 
 // requireConflictLoggingServerVersion skips the test when the clusters are older than Couchbase Server 8.0.
