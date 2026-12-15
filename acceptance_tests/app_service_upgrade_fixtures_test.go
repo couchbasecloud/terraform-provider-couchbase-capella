@@ -144,7 +144,10 @@ func testAccWaitForSelfServiceUpgradeState(resourceReference, want string, timeo
 
 			select {
 			case <-ctx.Done():
-				return fmt.Errorf("self-service upgrade %s is still %q after %s, expected %s; last error: %v", upgradeId, lastState, timeout, want, lastErr)
+				if lastErr != nil {
+					return fmt.Errorf("self-service upgrade %s is still %q after %s, expected %s; last error: %w", upgradeId, lastState, timeout, want, lastErr)
+				}
+				return fmt.Errorf("self-service upgrade %s is still %q after %s, expected %s", upgradeId, lastState, timeout, want)
 			case <-ticker.C:
 			}
 		}
