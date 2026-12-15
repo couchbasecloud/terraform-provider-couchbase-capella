@@ -39,7 +39,8 @@ type CreateReplicationRequest struct {
 	ConflictLogging *ConflictLogging `json:"conflictLogging,omitempty"`
 
 	// ForwardLocalOnly needs Couchbase Server 8.0.3 or later and cross cluster versioning on both
-	// buckets. It fails with 422 when MobileSyncMode is "active".
+	// buckets. True fails with 412 on an older source, or an older target of a twoWay replication, and
+	// with 422 when MobileSyncMode is "active". Without cross cluster versioning the create job fails.
 	ForwardLocalOnly *bool `json:"forwardLocalOnly,omitempty"`
 }
 
@@ -126,7 +127,8 @@ type UpdateReplicationRequest struct {
 	// ConflictLogging replaces the whole configuration. An empty object clears it.
 	ConflictLogging *ConflictLogging `json:"conflictLogging,omitempty"`
 
-	// ForwardLocalOnly true fails with 412 when cross cluster versioning is off on a bucket.
+	// ForwardLocalOnly fails with 412 when cross cluster versioning is off on a bucket, or for any value
+	// when the source, or the target of a twoWay replication, is older than Couchbase Server 8.0.3.
 	ForwardLocalOnly *bool `json:"forwardLocalOnly,omitempty"`
 }
 
