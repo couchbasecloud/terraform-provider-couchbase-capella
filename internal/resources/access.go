@@ -1,6 +1,7 @@
 package resources
 
 import (
+	"maps"
 	"sort"
 	"strings"
 
@@ -93,6 +94,76 @@ func mapAccessFromAPI(apiAccess []api.Access) []providerschema.Access {
 		}
 	}
 	return access
+}
+
+// readAccess picks the access value Read stores. The API regroups access on
+// read: it sorts entries, merges entries on the same resource and splits an
+// entry with several buckets (AV-140027, AV-141825). So when the API grants
+// exactly what state grants, state is kept as written.
+//
+// On import there is no state. The API shows a "*" bucket both for privileges
+// granted on every bucket and for cluster-only privileges, which take no
+// resources. clusterOnly names the latter, and their "*" is dropped so a config
+// that omits resources matches (AV-141827).
+func readAccess(apiAccess, stateAccess []providerschema.Access, clusterOnly map[string]bool) []providerschema.Access {
+	if stateAccess == nil {
+		result := make([]providerschema.Access, len(apiAccess))
+		for i, entry := range apiAccess {
+			dropWildcard := isWildcardOnlyResourcesSchema(entry.Resources)
+			for _, p := range entry.Privileges {
+				dropWildcard = dropWildcard && clusterOnly[p.ValueString()]
+			}
+			if dropWildcard {
+				entry.Resources = nil
+			}
+			result[i] = entry
+		}
+		return result
+	}
+	if maps.Equal(accessGrants(apiAccess), accessGrants(stateAccess)) {
+		return mapAccessFromSlice(stateAccess)
+	}
+	return reconcileAccess(apiAccess, stateAccess)
+}
+
+// grant is one privilege on one keyspace. An empty scope or collection means
+// everything at that level.
+type grant struct{ privilege, bucket, scope, collection string }
+
+// accessGrants flattens access into one grant per privilege and keyspace,
+// however the entries group them. Omitted resources or no buckets mean every
+// bucket, the same as a lone "*" bucket, as the API treats them.
+func accessGrants(access []providerschema.Access) map[grant]struct{} {
+	grants := make(map[grant]struct{})
+	for _, entry := range access {
+		var keyspaces []grant
+		if entry.Resources == nil || len(entry.Resources.Buckets) == 0 {
+			keyspaces = []grant{{bucket: "*"}}
+		} else {
+			for _, bucket := range entry.Resources.Buckets {
+				b := bucket.Name.ValueString()
+				if len(bucket.Scopes) == 0 {
+					keyspaces = append(keyspaces, grant{bucket: b})
+				}
+				for _, scope := range bucket.Scopes {
+					sc := scope.Name.ValueString()
+					if len(scope.Collections) == 0 {
+						keyspaces = append(keyspaces, grant{bucket: b, scope: sc})
+					}
+					for _, c := range scope.Collections {
+						keyspaces = append(keyspaces, grant{bucket: b, scope: sc, collection: c.ValueString()})
+					}
+				}
+			}
+		}
+		for _, p := range entry.Privileges {
+			for _, g := range keyspaces {
+				g.privilege = p.ValueString()
+				grants[g] = struct{}{}
+			}
+		}
+	}
+	return grants
 }
 
 // reconcileAccess merges the API response access with the prior state so

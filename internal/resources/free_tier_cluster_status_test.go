@@ -123,7 +123,41 @@ func TestCheckForFreeTierClusterStatus_TimesOutWithoutReachingTerminalState(t *t
 	assert.ErrorContains(t, err, "timed out")
 }
 
-func TestCheckForFreeTierClusterStatus_ReturnsImmediatelyOnGetError(t *testing.T) {
+// writeAPIError answers with a Capella v4 error body, so the client returns an *api.Error.
+func writeAPIError(w http.ResponseWriter, status int) {
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(api.Error{Code: 10000, HttpStatusCode: status, Message: http.StatusText(status)})
+}
+
+func TestCheckForFreeTierClusterStatus_RetriesTransientGetError(t *testing.T) {
+	fastFreeTierClusterPolling(t)
+
+	var mu sync.Mutex
+	calls := 0
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		calls++
+		if calls == 1 {
+			writeAPIError(w, http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(clusterapi.GetClusterResponse{CurrentState: clusterapi.Healthy})
+	}
+
+	f := newTestFreeTierCluster(t, handler)
+
+	resp, err := f.checkForFreeTierClusterStatus(t.Context(), "org-1", "proj-1", "cluster-1")
+
+	assert.NilError(t, err)
+	assert.Equal(t, resp.CurrentState, clusterapi.Healthy)
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, calls, 2, "expected one retry after the 500")
+}
+
+func TestCheckForFreeTierClusterStatus_ReturnsImmediatelyOnNotFound(t *testing.T) {
 	fastFreeTierClusterPolling(t)
 
 	var mu sync.Mutex
@@ -132,17 +166,34 @@ func TestCheckForFreeTierClusterStatus_ReturnsImmediatelyOnGetError(t *testing.T
 		mu.Lock()
 		calls++
 		mu.Unlock()
-		w.WriteHeader(http.StatusInternalServerError)
+		writeAPIError(w, http.StatusNotFound)
 	}
 
 	f := newTestFreeTierCluster(t, handler)
 
 	_, err := f.checkForFreeTierClusterStatus(t.Context(), "org-1", "proj-1", "cluster-1")
 
-	assert.Assert(t, err != nil, "expected an error from a failing GET")
+	resourceNotFound, _ := api.CheckResourceNotFoundError(err)
+	assert.Assert(t, resourceNotFound, "expected a not found error, got: %v", err)
 	mu.Lock()
 	defer mu.Unlock()
-	assert.Equal(t, calls, 1, "expected checkForFreeTierClusterStatus to return on the first GET error, not retry")
+	assert.Equal(t, calls, 1, "expected checkForFreeTierClusterStatus to return on the first not found, not retry")
+}
+
+func TestCheckForFreeTierClusterStatus_TimesOutOnPersistentGetError(t *testing.T) {
+	fastFreeTierClusterPolling(t)
+
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		writeAPIError(w, http.StatusInternalServerError)
+	}
+
+	f := newTestFreeTierCluster(t, handler)
+
+	_, err := f.checkForFreeTierClusterStatus(t.Context(), "org-1", "proj-1", "cluster-1")
+
+	assert.ErrorContains(t, err, "timed out")
+	resourceNotFound, _ := api.CheckResourceNotFoundError(err)
+	assert.Assert(t, !resourceNotFound, "a timeout must not look like a completed deletion")
 }
 
 func TestCheckForFreeTierClusterStatus_UsesFreeTierGetClusterEndpoint(t *testing.T) {

@@ -235,3 +235,89 @@ func TestReconcileCollections(t *testing.T) {
 		})
 	}
 }
+
+func TestReadAccess(t *testing.T) {
+	clusterOnly := map[string]bool{"statsRead": true, "analyticsAdmin": true}
+
+	tests := []struct {
+		name  string
+		api   []providerschema.Access
+		state []providerschema.Access
+		want  []providerschema.Access
+	}{
+		{
+			name:  "AV-140027 same privilege on two buckets, api sorts the entries",
+			api:   []providerschema.Access{newAccess("dataRead", newBucket("bucketA")), newAccess("dataRead", newBucket("bucketB"))},
+			state: []providerschema.Access{newAccess("dataRead", newBucket("bucketB")), newAccess("dataRead", newBucket("bucketA"))},
+			want:  []providerschema.Access{newAccess("dataRead", newBucket("bucketB")), newAccess("dataRead", newBucket("bucketA"))},
+		},
+		{
+			name:  "AV-141825 api merges entries on the same resource",
+			api:   []providerschema.Access{newAccess("dataRead,viewsReader", newBucket("travel-sample"))},
+			state: []providerschema.Access{newAccess("dataRead", newBucket("travel-sample")), newAccess("viewsReader", newBucket("travel-sample"))},
+			want:  []providerschema.Access{newAccess("dataRead", newBucket("travel-sample")), newAccess("viewsReader", newBucket("travel-sample"))},
+		},
+		{
+			name:  "api splits one entry with two buckets",
+			api:   []providerschema.Access{newAccess("dataRead", newBucket("b1")), newAccess("dataRead", newBucket("b2"))},
+			state: []providerschema.Access{newAccess("dataRead", newBucket("b1"), newBucket("b2"))},
+			want:  []providerschema.Access{newAccess("dataRead", newBucket("b1"), newBucket("b2"))},
+		},
+		{
+			name:  "api splits scopes of one bucket into separate entries",
+			api:   []providerschema.Access{newAccess("dataRead", newBucket("b1", newScope("s1"))), newAccess("dataRead", newBucket("b1", newScope("s2", "c2")))},
+			state: []providerschema.Access{newAccess("dataRead", newBucket("b1", newScope("s2", "c2"), newScope("s1")))},
+			want:  []providerschema.Access{newAccess("dataRead", newBucket("b1", newScope("s2", "c2"), newScope("s1")))},
+		},
+		{
+			name:  "global privilege with omitted resources matches the api wildcard",
+			api:   []providerschema.Access{newAccess("analyticsAdmin", newBucket("*"))},
+			state: []providerschema.Access{newAccess("analyticsAdmin")},
+			want:  []providerschema.Access{newAccess("analyticsAdmin")},
+		},
+		{
+			name:  "real drift falls back to reconcile so the change shows",
+			api:   []providerschema.Access{newAccess("dataRead", newBucket("b1"))},
+			state: []providerschema.Access{newAccess("dataRead", newBucket("b1"), newBucket("b2"))},
+			want:  []providerschema.Access{newAccess("dataRead", newBucket("b1"))},
+		},
+		{
+			name:  "privilege added out of band falls back to reconcile",
+			api:   []providerschema.Access{newAccess("dataRead,dataWriter", newBucket("b1"))},
+			state: []providerschema.Access{newAccess("dataRead", newBucket("b1"))},
+			want:  []providerschema.Access{newAccess("dataRead,dataWriter", newBucket("b1"))},
+		},
+		{
+			name:  "AV-141827 import drops the wildcard of a cluster-only privilege",
+			api:   []providerschema.Access{newAccess("statsRead,analyticsAdmin", newBucket("*"))},
+			state: nil,
+			want:  []providerschema.Access{newAccess("statsRead,analyticsAdmin")},
+		},
+		{
+			name:  "import keeps the wildcard of a privilege granted on every bucket",
+			api:   []providerschema.Access{newAccess("dataRead", newBucket("*"))},
+			state: nil,
+			want:  []providerschema.Access{newAccess("dataRead", newBucket("*"))},
+		},
+		{
+			name:  "import keeps scoped entries as the api returned them",
+			api:   []providerschema.Access{newAccess("dataRead", newBucket("b1", newScope("s1"))), newAccess("dataWriter", newBucket("b2"))},
+			state: nil,
+			want:  []providerschema.Access{newAccess("dataRead", newBucket("b1", newScope("s1"))), newAccess("dataWriter", newBucket("b2"))},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, readAccess(tt.api, tt.state, clusterOnly))
+		})
+	}
+}
+
+func TestReadAccessDoesNotMutateAPIResponse(t *testing.T) {
+	api := []providerschema.Access{newAccess("statsRead", newBucket("*"))}
+
+	readAccess(api, nil, map[string]bool{"statsRead": true})
+
+	assert.Equal(t, []providerschema.Access{newAccess("statsRead", newBucket("*"))}, api)
+}

@@ -17,7 +17,7 @@ import (
 )
 
 // exportJobStub is a fake export jobs API. POST creates job-1; GET job-1 returns the next status in statuses and
-// repeats the last one once they run out.
+// repeats the last one once they run out. The status "500" makes the GET fail with HTTP 500.
 type exportJobStub struct {
 	mu       sync.Mutex
 	statuses []string
@@ -35,6 +35,11 @@ func (s *exportJobStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/auditLogExports/job-1"):
 		status := s.statuses[min(s.gets, len(s.statuses)-1)]
 		s.gets++
+		if status == "500" {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"code":500,"httpStatusCode":500,"message":"internal error"}`))
+			return
+		}
 		_, _ = fmt.Fprintf(w, `{"exportId":"job-1","status":%q}`, status)
 	default:
 		w.WriteHeader(http.StatusNotFound)
@@ -43,13 +48,10 @@ func (s *exportJobStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // TestAppServiceAuditLogExportJobCreateWaitsForFailedJob runs Terraform against a fake API whose export job is queued
-// when first read and failed on every read after that. Apply should wait for a final status and report the failure.
-// Today Create reads the job once, stores status "queued" and reports success, and because status is computed the
-// later failure never shows in a plan either (AV-153195).
+// when first read, then gives one HTTP 500, and is failed on every read after that. Apply must wait through the
+// queued status and the transient error, and then report the failure (AV-153195).
 func TestAppServiceAuditLogExportJobCreateWaitsForFailedJob(t *testing.T) {
-	t.Skip("AV-153195: apply reports success for an export job that later fails; unskip once Create waits for the job")
-
-	stub := &exportJobStub{statuses: []string{"queued", "failed"}}
+	stub := &exportJobStub{statuses: []string{"queued", "500", "failed"}}
 	server := httptest.NewServer(stub)
 	defer server.Close()
 

@@ -156,7 +156,19 @@ func (r *DatabaseRole) Read(ctx context.Context, req resource.ReadRequest, resp 
 		return
 	}
 
-	refreshedState.Access = reconcileAccess(refreshedState.Access, state.Access)
+	// Only import has no access in state, and only import needs the privilege levels.
+	var clusterOnly map[string]bool
+	if state.Access == nil {
+		clusterOnly, err = r.clusterOnlyPrivileges(ctx, organizationId, projectId, clusterId)
+		if err != nil {
+			resp.Diagnostics.AddError(
+				"Error reading database role",
+				"Could not read the privileges of cluster "+clusterId+": "+err.Error(),
+			)
+			return
+		}
+	}
+	refreshedState.Access = readAccess(refreshedState.Access, state.Access, clusterOnly)
 
 	diags = resp.State.Set(ctx, refreshedState)
 	resp.Diagnostics.Append(diags...)
@@ -187,8 +199,8 @@ func (r *DatabaseRole) Update(ctx context.Context, req resource.UpdateRequest, r
 	updateRequest := api.UpdateDatabaseRoleRequest{
 		Access: createAccessFromSlice(plan.Access),
 	}
-	if !plan.Description.IsNull() && !plan.Description.IsUnknown() {
-		updateRequest.Description = plan.Description.ValueString()
+	if !plan.Description.IsUnknown() {
+		updateRequest.Description = plan.Description.ValueStringPointer()
 	}
 
 	url := fmt.Sprintf("%s/v4/organizations/%s/projects/%s/clusters/%s/roles/%s", r.HostURL, organizationId, projectId, clusterId, roleId)
@@ -267,6 +279,30 @@ func (r *DatabaseRole) Delete(ctx context.Context, req resource.DeleteRequest, r
 // example: id=<uuid>,organization_id=<uuid>,project_id=<uuid>,cluster_id=<uuid>
 func (r *DatabaseRole) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
+}
+
+// clusterOnlyPrivileges returns the privileges that take no resources: the
+// privileges endpoint gives them no bucket template.
+func (r *DatabaseRole) clusterOnlyPrivileges(ctx context.Context, organizationId, projectId, clusterId string) (map[string]bool, error) {
+	url := fmt.Sprintf("%s/v4/organizations/%s/projects/%s/clusters/%s/privileges", r.HostURL, organizationId, projectId, clusterId)
+	cfg := api.EndpointCfg{Url: url, Method: http.MethodGet, SuccessStatus: http.StatusOK}
+	response, err := r.ClientV1.ExecuteWithRetry(ctx, cfg, nil, r.Token, nil)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errors.ErrExecutingRequest, err)
+	}
+
+	var privileges api.GetDatabasePrivilegesResponse
+	if err := json.Unmarshal(response.Body, &privileges); err != nil {
+		return nil, fmt.Errorf("%w: %w", errors.ErrUnmarshallingResponse, err)
+	}
+
+	clusterOnly := make(map[string]bool)
+	for _, p := range privileges.Data {
+		if p.Resources == nil || len(p.Resources.Buckets) == 0 {
+			clusterOnly[p.Name] = true
+		}
+	}
+	return clusterOnly, nil
 }
 
 func (r *DatabaseRole) retrieveDatabaseRole(ctx context.Context, organizationId, projectId, clusterId, roleId string) (*providerschema.DatabaseRole, error) {

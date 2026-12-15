@@ -307,6 +307,11 @@ func (p *capellaProvider) DataSources(_ context.Context) []func() datasource.Dat
 		datasources.NewAppServiceMaintenances,
 		datasources.NewAppServiceSelfServiceUpgradeAvailableVersions,
 		datasources.NewAppServiceSelfServiceUpgrades,
+		datasources.NewAlertConfigurationOverrides,
+		datasources.NewAlerts,
+		datasources.NewOrganizationAlertConfiguration,
+		datasources.NewProjectAlertConfiguration,
+		datasources.NewClusterAlertConfiguration,
 		datasources.NewReplication,
 		datasources.NewReplications,
 	}
@@ -371,6 +376,9 @@ func (p *capellaProvider) Resources(_ context.Context) []func() resource.Resourc
 		resources.NewAppServiceMaintenanceWindow,
 		resources.NewAppServiceMaintenanceSchedule,
 		resources.NewAppServiceSelfServiceUpgrade,
+		resources.NewOrganizationAlertConfiguration,
+		resources.NewProjectAlertConfiguration,
+		resources.NewClusterAlertConfiguration,
 		resources.NewReplication,
 		resources.NewReplicationActivationStatus,
 	}

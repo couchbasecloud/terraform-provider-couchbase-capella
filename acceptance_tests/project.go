@@ -7,11 +7,24 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 
 	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/api"
 )
 
 const projectName = "tf_acc_test_project_common"
+
+// sharedProjectName is the name of the project TestMain creates. A sharded run
+// (scripts/run-acc-shard.sh) adds the shard to the name, because on a quota
+// error createProject reuses a project with the same name, and the two shards
+// run at the same time: one must never reuse the other's project, which its
+// creator deletes when it finishes.
+func sharedProjectName() string {
+	if shard := os.Getenv("TF_ACC_SHARD"); shard != "" {
+		return projectName + "_" + shard
+	}
+	return projectName
+}
 
 // createProject creates a new test project. On quota error (403) it falls back
 // to findProjectByName and reuses an existing project so that concurrent CI
@@ -19,7 +32,7 @@ const projectName = "tf_acc_test_project_common"
 // reached. Returns (created=true) only when a new project was actually created.
 func createProject(ctx context.Context, client *api.Client) (bool, error) {
 	projectRequest := api.CreateProjectRequest{
-		Name: projectName,
+		Name: sharedProjectName(),
 	}
 
 	url := fmt.Sprintf("%s/v4/organizations/%s/projects", globalHost, globalOrgId)
@@ -30,7 +43,7 @@ func createProject(ctx context.Context, client *api.Client) (bool, error) {
 		// failing the whole test suite immediately.
 		var apiErr *api.Error
 		if errors.As(err, &apiErr) && apiErr.HttpStatusCode == http.StatusForbidden {
-			id, findErr := findProjectByName(ctx, client, projectName)
+			id, findErr := findProjectByName(ctx, client, sharedProjectName())
 			if findErr == nil && id != "" {
 				log.Printf("project quota hit; reusing existing project %s", id)
 				globalProjectId = id

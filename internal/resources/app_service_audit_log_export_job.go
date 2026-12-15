@@ -3,8 +3,10 @@ package resources
 import (
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -149,7 +151,7 @@ func (a *AppServiceAuditLogExportJob) Create(ctx context.Context, req resource.C
 		return
 	}
 
-	// Save the ID first, so the job is tracked even if the read below fails.
+	// Save the ID first, so the job is tracked even if the wait below fails.
 	plan.Id = types.StringValue(createResp.ExportId)
 	plan.Status = types.StringNull()
 	plan.DownloadId = types.StringNull()
@@ -160,16 +162,26 @@ func (a *AppServiceAuditLogExportJob) Create(ctx context.Context, req resource.C
 		return
 	}
 
-	refreshedState, err := a.refresh(ctx, plan)
+	refreshedState, err := a.waitForFinalStatus(ctx, plan)
+	if refreshedState != nil {
+		resp.Diagnostics.Append(resp.State.Set(ctx, refreshedState)...)
+	}
 	if err != nil {
+		// A warning, not an error: an error taints the resource, and the next apply would start a second export.
 		resp.Diagnostics.AddWarning(
-			"Error reading App Service audit log export job",
-			"The export job "+createResp.ExportId+" was created, but could not be read. Run `terraform apply --refresh-only` to update the state: "+api.ParseError(err),
+			"Error waiting for App Service audit log export job",
+			"The export job "+createResp.ExportId+" was created, but the wait for its final status did not complete. Run `terraform apply --refresh-only` to update the state: "+err.Error(),
 		)
 		return
 	}
 
-	resp.Diagnostics.Append(resp.State.Set(ctx, refreshedState)...)
+	// An error taints the resource, so the next apply starts a new export.
+	if status := refreshedState.Status.ValueString(); strings.Contains(strings.ToLower(status), "fail") {
+		resp.Diagnostics.AddError(
+			"Error creating App Service audit log export job",
+			"The export job "+createResp.ExportId+" finished with status "+status+".",
+		)
+	}
 }
 
 // Read refreshes the Terraform state with the latest export job data.
@@ -256,7 +268,7 @@ func (a *AppServiceAuditLogExportJob) refresh(ctx context.Context, state provide
 
 	state.Audit = types.ObjectNull(providerschema.CouchbaseAuditData{}.AttributeTypes())
 	if exportResp.Audit != nil {
-		audit := providerschema.NewCouchbaseAuditData(api.CouchbaseAuditData(*exportResp.Audit))
+		audit := providerschema.NewCouchbaseAuditDataRFC3339(api.CouchbaseAuditData(*exportResp.Audit))
 		auditObj, diags := types.ObjectValueFrom(ctx, audit.AttributeTypes(), audit)
 		if diags.HasError() {
 			return nil, fmt.Errorf("%w: %v", errors.ErrUnableToConvertAuditData, diags.Errors())
@@ -265,4 +277,46 @@ func (a *AppServiceAuditLogExportJob) refresh(ctx context.Context, state provide
 	}
 
 	return &state, nil
+}
+
+// waitForFinalStatus polls the export job until its status is a known final value.
+// With an error it still returns the last refreshed state, which is nil if no read succeeded.
+func (a *AppServiceAuditLogExportJob) waitForFinalStatus(ctx context.Context, state providerschema.AppServiceAuditLogExportJobResource) (*providerschema.AppServiceAuditLogExportJobResource, error) {
+	const timeout = 20 * time.Minute
+	const interval = 3 * time.Second
+
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	var last *providerschema.AppServiceAuditLogExportJobResource
+	for {
+		select {
+		case <-ctx.Done():
+			return last, fmt.Errorf("timed out waiting for the export job to reach a final status: %w", ctx.Err())
+		case <-ticker.C:
+			refreshed, err := a.refresh(ctx, state)
+			if err != nil {
+				// A 4xx API error is permanent. Any other read error can be transient, so poll again until the deadline.
+				var apiErr *api.Error
+				if stderrors.As(err, &apiErr) && apiErr.HttpStatusCode < http.StatusInternalServerError {
+					return last, fmt.Errorf("%s", api.ParseError(err))
+				}
+				tflog.Warn(ctx, "could not read App Service audit log export job, retrying", map[string]interface{}{"error": err.Error()})
+				continue
+			}
+			last = refreshed
+
+			// The spec has no enum for the status, so only the known final values end the wait.
+			// An unrecognized value is not proof that the export finished, so the wait stays open until the deadline.
+			status := strings.ToLower(last.Status.ValueString())
+			switch {
+			case status == "complete", status == "completed", status == "no log files in requested time range", strings.Contains(status, "fail"):
+				return last, nil
+			}
+			tflog.Info(ctx, "waiting for App Service audit log export job", map[string]interface{}{"status": last.Status.ValueString()})
+		}
+	}
 }

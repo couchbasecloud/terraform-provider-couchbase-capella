@@ -5,6 +5,8 @@ subcategory: ""
 description: |-
   Manages audit log streaming for an App Service.
   Destroying this resource disables audit log streaming and removes the collector configuration, including credentials.
+  Note: Audit logging must be enabled on the App Service before audit log streaming is configured, also when streaming_enabled is false. Enable it with the couchbase-capella_app_service_audit_logging resource, and add that resource to depends_on.
+  Note: Audit logging cannot be disabled while audit log streaming is configured. With depends_on, Terraform destroys this resource before it disables audit logging.
   Note: The API does not return credentials. After an import, credentials are null in the state, so the next apply sends the configured credentials again.
 ---
 
@@ -12,11 +14,21 @@ description: |-
 
 Manages audit log streaming for an App Service.
 Destroying this resource disables audit log streaming and removes the collector configuration, including credentials.
+Note: Audit logging must be enabled on the App Service before audit log streaming is configured, also when `streaming_enabled` is false. Enable it with the `couchbase-capella_app_service_audit_logging` resource, and add that resource to `depends_on`.
+Note: Audit logging cannot be disabled while audit log streaming is configured. With `depends_on`, Terraform destroys this resource before it disables audit logging.
 Note: The API does not return credentials. After an import, credentials are null in the state, so the next apply sends the configured credentials again.
 
 ## Example Usage
 
 ```terraform
+# Audit logging must be enabled on the App Service before audit log streaming is configured.
+resource "couchbase-capella_app_service_audit_logging" "new_app_service_audit_logging" {
+  organization_id = "<organization_id>"
+  project_id      = "<project_id>"
+  cluster_id      = "<cluster_id>"
+  app_service_id  = "<app_service_id>"
+}
+
 resource "couchbase-capella_app_service_audit_log_streaming" "new_app_service_audit_log_streaming" {
   organization_id = "<organization_id>"
   project_id      = "<project_id>"
@@ -33,6 +45,9 @@ resource "couchbase-capella_app_service_audit_log_streaming" "new_app_service_au
       api_key = "<datadog_api_key>"
     }
   }
+
+  # Terraform enables audit logging first. On destroy, Terraform removes audit log streaming first.
+  depends_on = [couchbase-capella_app_service_audit_logging.new_app_service_audit_logging]
 }
 ```
 
