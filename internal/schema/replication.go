@@ -79,6 +79,15 @@ const (
 	ReplicationSourceDetailsDescription = "\n - Details of the source of the replication, as returned by the API."
 	ReplicationTargetDetailsDescription = "\n - Details of the target of the replication, as returned by the API."
 
+	ReplicationDCPFlowControlThrottleDescription = "\n - The percentage of the DCP connection buffer, and of the channel that buffers incoming items " +
+		"from the data service, that the replication uses. It must be between 5 and 100. Lower values use less memory, at the " +
+		"cost of throughput. When it is not set, Terraform leaves the current value as it is. " +
+		"It needs Couchbase Server 8.5 or later on the source cluster, and on the target cluster of a `twoWay` replication; " +
+		"on older clusters the apply fails with a 412 error."
+	ReplicationComponentEventsChanLengthDescription = "\n - The length of the channels that event listeners use to buffer internal " +
+		"events. It must be between 1000 and 10000. Lower values use less memory, at the cost of throughput. When it is not set, " +
+		"Terraform leaves the current value as it is. It needs Couchbase Server 8.5 or later on the source cluster, and on the " +
+		"target cluster of a `twoWay` replication; on older clusters the apply fails with a 412 error."
 	ReplicationMobileSyncModeDescription = "\n - Set to `active` so that App Services can run on both the source and the target. " +
 		"`active` needs cross cluster versioning on both buckets. A create with `active` turns on cross cluster versioning, " +
 		"which cannot be turned off. An update does not."

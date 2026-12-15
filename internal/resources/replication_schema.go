@@ -149,12 +149,14 @@ func ReplicationSchema() schema.Schema {
 		int64validator.Between(capellaschema.ReplicationDCPFlowControlThrottleMin, capellaschema.ReplicationDCPFlowControlThrottleMax))
 	dcpFlowControlThrottle.PlanModifiers = []planmodifier.Int64{custom_plan_modifiers.UseStateValueUnlessConfiguredInt64()}
 	capellaschema.AddAttr(attrs, "dcp_flow_control_throttle", replicationBuilder, dcpFlowControlThrottle)
+	dcpFlowControlThrottle.MarkdownDescription = capellaschema.ReplicationDCPFlowControlThrottleDescription
 
 	componentEventsChanLength := int64Attribute(optional, computed)
 	componentEventsChanLength.Validators = append(componentEventsChanLength.Validators,
 		int64validator.Between(capellaschema.ReplicationComponentEventsChanLengthMin, capellaschema.ReplicationComponentEventsChanLengthMax))
 	componentEventsChanLength.PlanModifiers = []planmodifier.Int64{custom_plan_modifiers.UseStateValueUnlessConfiguredInt64()}
 	capellaschema.AddAttr(attrs, "component_events_chan_length", replicationBuilder, componentEventsChanLength)
+	componentEventsChanLength.MarkdownDescription = capellaschema.ReplicationComponentEventsChanLengthDescription
 
 	conflictLogging := conflictLoggingAttribute()
 	capellaschema.AddAttr(attrs, "conflict_logging", replicationBuilder, conflictLogging)

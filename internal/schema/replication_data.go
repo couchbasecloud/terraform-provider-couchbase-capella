@@ -10,6 +10,11 @@ import (
 
 // Fallback descriptions for the replication data source, where the resource text is about the config.
 const (
+	ReplicationDataDCPFlowControlThrottleDescription = "\n - The percentage of the DCP connection buffer, and of the channel that " +
+		"buffers incoming items from the data service, that the replication uses. Null when the source cluster is older than " +
+		"Couchbase Server 8.5."
+	ReplicationDataComponentEventsChanLengthDescription = "\n - The length of the channels that event listeners use to buffer " +
+		"internal events. Null when the source cluster is older than Couchbase Server 8.5."
 	ReplicationDataMobileSyncModeDescription  = "\n - `active` when App Services can run on both the source and the target, else `off`."
 	ReplicationDataConflictLoggingDescription = "\n - The conflict logging configuration. It is null when conflict logging is not set."
 	ReplicationDataDisabledDescription        = "\n - True when the configuration is kept, but conflicts are not logged."

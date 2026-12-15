@@ -78,10 +78,11 @@ Terraform will perform the following actions:
 
   # couchbase-capella_replication.new_mobile_replication will be created
   + resource "couchbase-capella_replication" "new_mobile_replication" {
-      + audit                  = (known after apply)
-      + changes_left           = (known after apply)
-      + cluster_id             = "<cluster_id>"
-      + conflict_logging       = {
+      + audit                        = (known after apply)
+      + changes_left                 = (known after apply)
+      + cluster_id                   = "<cluster_id>"
+      + component_events_chan_length = (known after apply)
+      + conflict_logging             = {
           + bucket        = "<log_bucket_id>"
           + collection    = "logs.default"
           + disabled      = false
@@ -94,34 +95,37 @@ Terraform will perform the following actions:
                 # (1 unchanged element hidden)
             }
         }
-      + direction              = "oneWay"
-      + error                  = (known after apply)
-      + id                     = (known after apply)
-      + mobile_sync_mode       = "active"
-      + network_usage_limit    = 0
-      + organization_id        = "<organization_id>"
-      + priority               = "high"
-      + project_id             = "<project_id>"
-      + reverse_replication_id = (known after apply)
-      + source_bucket          = "<mobile_source_bucket_id>"
-      + source_details         = (known after apply)
-      + status                 = (known after apply)
-      + target                 = {
+      + dcp_flow_control_throttle    = (known after apply)
+      + direction                    = "oneWay"
+      + error                        = (known after apply)
+      + id                           = (known after apply)
+      + mobile_sync_mode             = "active"
+      + network_usage_limit          = 0
+      + organization_id              = "<organization_id>"
+      + priority                     = "high"
+      + project_id                   = "<project_id>"
+      + reverse_replication_id       = (known after apply)
+      + source_bucket                = "<mobile_source_bucket_id>"
+      + source_details               = (known after apply)
+      + status                       = (known after apply)
+      + target                       = {
           + bucket  = "<mobile_target_bucket_id>"
           + cluster = "<target_cluster_id>"
           + type    = "capella"
         }
-      + target_details         = (known after apply)
+      + target_details               = (known after apply)
     }
 
   # couchbase-capella_replication.new_replication will be created
   + resource "couchbase-capella_replication" "new_replication" {
-      + audit                  = (known after apply)
-      + changes_left           = (known after apply)
-      + cluster_id             = "<cluster_id>"
-      + direction              = "oneWay"
-      + error                  = (known after apply)
-      + filter                 = {
+      + audit                        = (known after apply)
+      + changes_left                 = (known after apply)
+      + cluster_id                   = "<cluster_id>"
+      + component_events_chan_length = (known after apply)
+      + dcp_flow_control_throttle    = (known after apply)
+      + direction                    = "oneWay"
+      + error                        = (known after apply)
+      + filter                       = {
           + document_exclude_options = {
               + binary     = false
               + deletion   = false
@@ -133,8 +137,8 @@ Terraform will perform the following actions:
               + skip_restream = false
             }
         }
-      + id                     = (known after apply)
-      + mappings               = [
+      + id                           = (known after apply)
+      + mappings                     = [
           + {
               + collections  = [
                   + {
@@ -150,21 +154,21 @@ Terraform will perform the following actions:
               + target_scope = "inventory"
             },
         ]
-      + mobile_sync_mode       = "off"
-      + network_usage_limit    = 0
-      + organization_id        = "<organization_id>"
-      + priority               = "high"
-      + project_id             = "<project_id>"
-      + reverse_replication_id = (known after apply)
-      + source_bucket          = "<source_bucket_id>"
-      + source_details         = (known after apply)
-      + status                 = (known after apply)
-      + target                 = {
+      + mobile_sync_mode             = "off"
+      + network_usage_limit          = 0
+      + organization_id              = "<organization_id>"
+      + priority                     = "high"
+      + project_id                   = "<project_id>"
+      + reverse_replication_id       = (known after apply)
+      + source_bucket                = "<source_bucket_id>"
+      + source_details               = (known after apply)
+      + status                       = (known after apply)
+      + target                       = {
           + bucket  = "<target_bucket_id>"
           + cluster = "<target_cluster_id>"
           + type    = "capella"
         }
-      + target_details         = (known after apply)
+      + target_details               = (known after apply)
     }
 
 Plan: 2 to add, 0 to change, 0 to destroy.
@@ -291,10 +295,11 @@ Terraform will perform the following actions:
 
   # couchbase-capella_replication.new_mobile_replication will be created
   + resource "couchbase-capella_replication" "new_mobile_replication" {
-      + audit                  = (known after apply)
-      + changes_left           = (known after apply)
-      + cluster_id             = "<cluster_id>"
-      + conflict_logging       = {
+      + audit                        = (known after apply)
+      + changes_left                 = (known after apply)
+      + cluster_id                   = "<cluster_id>"
+      + component_events_chan_length = (known after apply)
+      + conflict_logging             = {
           + bucket        = "<log_bucket_id>"
           + collection    = "logs.default"
           + disabled      = false
@@ -307,34 +312,37 @@ Terraform will perform the following actions:
                 # (1 unchanged element hidden)
             }
         }
-      + direction              = "oneWay"
-      + error                  = (known after apply)
-      + id                     = (known after apply)
-      + mobile_sync_mode       = "active"
-      + network_usage_limit    = 0
-      + organization_id        = "<organization_id>"
-      + priority               = "high"
-      + project_id             = "<project_id>"
-      + reverse_replication_id = (known after apply)
-      + source_bucket          = "<mobile_source_bucket_id>"
-      + source_details         = (known after apply)
-      + status                 = (known after apply)
-      + target                 = {
+      + dcp_flow_control_throttle    = (known after apply)
+      + direction                    = "oneWay"
+      + error                        = (known after apply)
+      + id                           = (known after apply)
+      + mobile_sync_mode             = "active"
+      + network_usage_limit          = 0
+      + organization_id              = "<organization_id>"
+      + priority                     = "high"
+      + project_id                   = "<project_id>"
+      + reverse_replication_id       = (known after apply)
+      + source_bucket                = "<mobile_source_bucket_id>"
+      + source_details               = (known after apply)
+      + status                       = (known after apply)
+      + target                       = {
           + bucket  = "<mobile_target_bucket_id>"
           + cluster = "<target_cluster_id>"
           + type    = "capella"
         }
-      + target_details         = (known after apply)
+      + target_details               = (known after apply)
     }
 
   # couchbase-capella_replication.new_replication will be created
   + resource "couchbase-capella_replication" "new_replication" {
-      + audit                  = (known after apply)
-      + changes_left           = (known after apply)
-      + cluster_id             = "<cluster_id>"
-      + direction              = "oneWay"
-      + error                  = (known after apply)
-      + filter                 = {
+      + audit                        = (known after apply)
+      + changes_left                 = (known after apply)
+      + cluster_id                   = "<cluster_id>"
+      + component_events_chan_length = (known after apply)
+      + dcp_flow_control_throttle    = (known after apply)
+      + direction                    = "oneWay"
+      + error                        = (known after apply)
+      + filter                       = {
           + document_exclude_options = {
               + binary     = false
               + deletion   = false
@@ -346,8 +354,8 @@ Terraform will perform the following actions:
               + skip_restream = false
             }
         }
-      + id                     = (known after apply)
-      + mappings               = [
+      + id                           = (known after apply)
+      + mappings                     = [
           + {
               + collections  = [
                   + {
@@ -363,21 +371,21 @@ Terraform will perform the following actions:
               + target_scope = "inventory"
             },
         ]
-      + mobile_sync_mode       = "off"
-      + network_usage_limit    = 0
-      + organization_id        = "<organization_id>"
-      + priority               = "high"
-      + project_id             = "<project_id>"
-      + reverse_replication_id = (known after apply)
-      + source_bucket          = "<source_bucket_id>"
-      + source_details         = (known after apply)
-      + status                 = (known after apply)
-      + target                 = {
+      + mobile_sync_mode             = "off"
+      + network_usage_limit          = 0
+      + organization_id              = "<organization_id>"
+      + priority                     = "high"
+      + project_id                   = "<project_id>"
+      + reverse_replication_id       = (known after apply)
+      + source_bucket                = "<source_bucket_id>"
+      + source_details               = (known after apply)
+      + status                       = (known after apply)
+      + target                       = {
           + bucket  = "<target_bucket_id>"
           + cluster = "<target_cluster_id>"
           + type    = "capella"
         }
-      + target_details         = (known after apply)
+      + target_details               = (known after apply)
     }
 
 Plan: 2 to add, 0 to change, 0 to destroy.
@@ -536,6 +544,7 @@ new_mobile_replication = {
   }
   "changes_left" = 0
   "cluster_id" = "<cluster_id>"
+  "component_events_chan_length" = tonumber(null)
   "conflict_logging" = {
     "bucket" = "<log_bucket_id>"
     "collection" = "logs.default"
@@ -552,6 +561,7 @@ new_mobile_replication = {
       "inventory.airport" = null /* object */
     })
   }
+  "dcp_flow_control_throttle" = tonumber(null)
   "direction" = "oneWay"
   "error" = tostring(null)
   "filter" = null /* object */
@@ -609,7 +619,9 @@ new_replication = {
   }
   "changes_left" = 4098
   "cluster_id" = "<cluster_id>"
+  "component_events_chan_length" = tonumber(null)
   "conflict_logging" = null /* object */
+  "dcp_flow_control_throttle" = tonumber(null)
   "direction" = "oneWay"
   "error" = tostring(null)
   "filter" = {
@@ -703,7 +715,9 @@ $ terraform output new_replication
   }
   "changes_left" = 4098
   "cluster_id" = "<cluster_id>"
+  "component_events_chan_length" = tonumber(null)
   "conflict_logging" = null /* object */
+  "dcp_flow_control_throttle" = tonumber(null)
   "direction" = "oneWay"
   "error" = tostring(null)
   "filter" = {
@@ -796,6 +810,7 @@ $ terraform output new_mobile_replication
   }
   "changes_left" = 0
   "cluster_id" = "<cluster_id>"
+  "component_events_chan_length" = tonumber(null)
   "conflict_logging" = {
     "bucket" = "<log_bucket_id>"
     "collection" = "logs.default"
@@ -812,6 +827,7 @@ $ terraform output new_mobile_replication
       "inventory.airport" = null /* object */
     })
   }
+  "dcp_flow_control_throttle" = tonumber(null)
   "direction" = "oneWay"
   "error" = tostring(null)
   "filter" = null /* object */
@@ -1006,6 +1022,7 @@ new_mobile_replication = {
   }
   "changes_left" = 0
   "cluster_id" = "<cluster_id>"
+  "component_events_chan_length" = tonumber(null)
   "conflict_logging" = {
     "bucket" = "<log_bucket_id>"
     "collection" = "logs.default"
@@ -1022,6 +1039,7 @@ new_mobile_replication = {
       "inventory.airport" = null /* object */
     })
   }
+  "dcp_flow_control_throttle" = tonumber(null)
   "direction" = "oneWay"
   "error" = tostring(null)
   "filter" = null /* object */
@@ -1079,7 +1097,9 @@ new_replication = {
   }
   "changes_left" = 0
   "cluster_id" = "<cluster_id>"
+  "component_events_chan_length" = tonumber(null)
   "conflict_logging" = null /* object */
+  "dcp_flow_control_throttle" = tonumber(null)
   "direction" = "oneWay"
   "error" = tostring(null)
   "filter" = {
@@ -1231,6 +1251,7 @@ new_mobile_replication = {
   }
   "changes_left" = 0
   "cluster_id" = "<cluster_id>"
+  "component_events_chan_length" = tonumber(null)
   "conflict_logging" = {
     "bucket" = "<log_bucket_id>"
     "collection" = "logs.default"
@@ -1247,6 +1268,7 @@ new_mobile_replication = {
       "inventory.airport" = null /* object */
     })
   }
+  "dcp_flow_control_throttle" = tonumber(null)
   "direction" = "oneWay"
   "error" = tostring(null)
   "filter" = null /* object */
@@ -1304,7 +1326,9 @@ new_replication = {
   }
   "changes_left" = 0
   "cluster_id" = "<cluster_id>"
+  "component_events_chan_length" = tonumber(null)
   "conflict_logging" = null /* object */
+  "dcp_flow_control_throttle" = tonumber(null)
   "direction" = "oneWay"
   "error" = tostring(null)
   "filter" = {
