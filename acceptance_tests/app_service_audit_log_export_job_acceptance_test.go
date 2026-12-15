@@ -17,6 +17,9 @@ import (
 	apigen "github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/generated/api"
 )
 
+// rfc3339Regexp matches a second-precision RFC3339 timestamp, as time.RFC3339 formats it.
+var rfc3339Regexp = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$`)
+
 // TestAccAppServiceAuditLogExportJobNoAuditData exports a window with no audit data. Unlike the cluster export API,
 // which answers GET with 404 for such a job (AV-128951), this API returns the job with status "No Log Files In
 // Requested Time Range". The second step guards that the job stays in state once it has run: a 404 there would make
@@ -102,6 +105,12 @@ data "couchbase-capella_app_service_audit_log_export_job" "%[1]s" {
 					resource.TestCheckResourceAttr(dataSourceReference, "project_id", globalProjectId),
 					resource.TestCheckResourceAttr(dataSourceReference, "cluster_id", globalClusterId),
 					resource.TestCheckResourceAttr(dataSourceReference, "app_service_id", globalAppServiceId),
+
+					// AV-153224: audit times are RFC3339, and the resource and data source agree.
+					resource.TestMatchResourceAttr(resourceReference, "audit.created_at", rfc3339Regexp),
+					resource.TestMatchResourceAttr(resourceReference, "audit.modified_at", rfc3339Regexp),
+					resource.TestCheckResourceAttrPair(dataSourceReference, "audit.created_at", resourceReference, "audit.created_at"),
+					resource.TestCheckResourceAttrPair(dataSourceReference, "audit.modified_at", resourceReference, "audit.modified_at"),
 				),
 			},
 			// Once the job has run, the resource and the data source both report its status.
