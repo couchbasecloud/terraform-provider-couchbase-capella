@@ -209,7 +209,8 @@ func conflictLoggingAttribute() *schema.SingleNestedAttribute {
 	loggingRules.MarkdownDescription = capellaschema.ReplicationLoggingRulesDescription
 
 	// The API keeps the stored pause values when a request leaves them out, so a value that is not
-	// configured is the one in state, null included: a cluster without the setting returns no values.
+	// configured is the one in state. That can be null, when the API does not have the fields yet. On a
+	// cluster older than Couchbase Server 8.0.3 the API returns 0.
 	pauseThreshold := int64Attribute(optional, computed)
 	pauseThreshold.PlanModifiers = []planmodifier.Int64{custom_plan_modifiers.UseStateValueUnlessConfiguredInt64()}
 	capellaschema.AddAttr(conflictLoggingAttrs, "pause_threshold", replicationBuilder, pauseThreshold)
