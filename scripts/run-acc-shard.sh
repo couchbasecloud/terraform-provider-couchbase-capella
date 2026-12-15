@@ -25,9 +25,10 @@
 # own project, cluster, app service and App Endpoint, and tears down only what it
 # created. TF_ACC_SHARD gives each shard its own project name, so when the
 # project quota is full a shard can only reuse a project of its own shard and
-# never the one its sibling is about to delete. Do not point both shards at the same resources with TF_VAR_project_id,
-# TF_VAR_cluster_id or TF_VAR_app_service_id: the serial tests are serial because
-# they change those shared resources, and the parallel shard would then see them
+# never the one its sibling is about to delete. The script refuses to run when
+# TF_VAR_project_id, TF_VAR_cluster_id or TF_VAR_app_service_id is set: both
+# shards would then use the same resources, and the serial tests are serial
+# because they change those resources, so the parallel shard would see them
 # change.
 
 set -e
@@ -47,6 +48,15 @@ if [ -z "$TF_VAR_auth_token" ] || [ -z "$TF_VAR_host" ] || [ -z "$TF_VAR_organiz
     echo "Please export: TF_VAR_auth_token, TF_VAR_host, TF_VAR_organization_id"
     exit 1
 fi
+
+for var in TF_VAR_project_id TF_VAR_cluster_id TF_VAR_app_service_id; do
+    if [ -n "${!var}" ]; then
+        echo "ERROR: $var is set. Both shards would use the same resource, and the serial"
+        echo "shard changes it while the parallel shard runs. Unset it so each shard"
+        echo "creates its own, or run 'make testacc' to reuse it."
+        exit 1
+    fi
+done
 
 # The serial tests are the Test functions whose body neither calls
 # resource.ParallelTest nor t.Parallel. This reads the declarations rather than
