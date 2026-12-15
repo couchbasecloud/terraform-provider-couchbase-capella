@@ -17,7 +17,8 @@ func TestAllSchemasUseAddAttrPattern(t *testing.T) {
 		},
 		// Terraform-specific fields that don't exist in OpenAPI spec
 		AllowLegacyAttributes: []string{
-			"apikey_schema.go:rotate", // Terraform lifecycle field for API key rotation
+			"apikey_schema.go:rotate",                     // Terraform lifecycle field for API key rotation
+			"converge_mongodb_admin_user_schema.go:reset", // Terraform lifecycle field for the admin user reset
 		},
 	}
 

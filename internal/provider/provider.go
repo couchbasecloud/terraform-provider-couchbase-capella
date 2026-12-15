@@ -366,5 +366,6 @@ func (p *capellaProvider) Resources(_ context.Context) []func() resource.Resourc
 		resources.NewDataApi,
 		resources.NewReplication,
 		resources.NewReplicationActivationStatus,
+		resources.NewConvergeMongoDBAdminUser,
 	}
 }
