@@ -73,6 +73,11 @@ data "couchbase-capella_app_service_audit_log_export_jobs" "unknown_%[1]s" {
 					resource.TestCheckResourceAttr(matching, "data.0.cluster_id", globalClusterId),
 					resource.TestCheckResourceAttr(matching, "data.0.app_service_id", globalAppServiceId),
 					resource.TestCheckResourceAttr(unknown, "data.#", "0"),
+
+					// AV-153224: the list reports the same RFC3339 audit times as the resource.
+					resource.TestMatchResourceAttr(matching, "data.0.audit.created_at", rfc3339Regexp),
+					resource.TestCheckResourceAttrPair(matching, "data.0.audit.created_at", resourceReference, "audit.created_at"),
+					resource.TestCheckResourceAttrPair(matching, "data.0.audit.modified_at", resourceReference, "audit.modified_at"),
 				),
 			},
 			// Once the job has run, the list reports the same status as the resource.

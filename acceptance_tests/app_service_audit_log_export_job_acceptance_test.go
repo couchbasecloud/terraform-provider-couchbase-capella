@@ -17,6 +17,9 @@ import (
 	apigen "github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/generated/api"
 )
 
+// rfc3339Regexp matches a second-precision RFC3339 timestamp, as time.RFC3339 formats it.
+var rfc3339Regexp = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$`)
+
 // TestAccAppServiceAuditLogExportJobNoAuditData exports a window with no audit data. Unlike the cluster export API,
 // which answers GET with 404 for such a job (AV-128951), this API returns the job with status "No Log Files In
 // Requested Time Range". The second step guards that the job stays in state once it has run: a 404 there would make
@@ -24,6 +27,8 @@ import (
 // status is only checked after the job has run. Each run leaves an export job behind, because export jobs have no
 // delete API.
 func TestAccAppServiceAuditLogExportJobNoAuditData(t *testing.T) {
+	// Parallel before computing the window, which can wait up to 16 minutes, so the wait does not hold up other tests.
+	t.Parallel()
 	name := randomStringWithPrefix("tf_acc_as_audit_export_")
 	resourceReference := "couchbase-capella_app_service_audit_log_export_job." + name
 
@@ -32,7 +37,7 @@ func TestAccAppServiceAuditLogExportJobNoAuditData(t *testing.T) {
 
 	var jobId string
 
-	resource.ParallelTest(t, resource.TestCase{
+	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
 		Steps: []resource.TestStep{
 			{
@@ -102,6 +107,12 @@ data "couchbase-capella_app_service_audit_log_export_job" "%[1]s" {
 					resource.TestCheckResourceAttr(dataSourceReference, "project_id", globalProjectId),
 					resource.TestCheckResourceAttr(dataSourceReference, "cluster_id", globalClusterId),
 					resource.TestCheckResourceAttr(dataSourceReference, "app_service_id", globalAppServiceId),
+
+					// AV-153224: audit times are RFC3339, and the resource and data source agree.
+					resource.TestMatchResourceAttr(resourceReference, "audit.created_at", rfc3339Regexp),
+					resource.TestMatchResourceAttr(resourceReference, "audit.modified_at", rfc3339Regexp),
+					resource.TestCheckResourceAttrPair(dataSourceReference, "audit.created_at", resourceReference, "audit.created_at"),
+					resource.TestCheckResourceAttrPair(dataSourceReference, "audit.modified_at", resourceReference, "audit.modified_at"),
 				),
 			},
 			// Once the job has run, the resource and the data source both report its status.
@@ -148,7 +159,8 @@ func TestAccAppServiceAuditLogExportJobInvalidTimestamp(t *testing.T) {
 // appServiceAuditLogEmptyExportWindow returns a 1-hour window ending a minute before the shared App Service was
 // created, so it cannot hold audit data. A window ending an hour ago is not enough: other tests in this package enable
 // audit logging on the shared App Service, and TF_VAR_app_service_id can reuse one that earlier runs logged to. The
-// test is skipped when the App Service is too old for the window to fall inside the 30-day retention period.
+// test is skipped when the App Service is too old for the window to fall inside the 30-day retention period, and
+// waits when the App Service is so new that the window ends less than 15 minutes ago.
 func appServiceAuditLogEmptyExportWindow(t *testing.T) (string, string) {
 	t.Helper()
 	data := newTestClient(t)
@@ -169,6 +181,14 @@ func appServiceAuditLogEmptyExportWindow(t *testing.T) (string, string) {
 	if start.Before(time.Now().Add(-29 * 24 * time.Hour)) {
 		t.Skipf("shared App Service was created at %s, too long ago for a known-empty window inside the 30-day retention period",
 			appService.Audit.CreatedAt.Format(time.RFC3339))
+	}
+
+	// The API rejects a window ending less than 15 minutes ago with a 422. When setup has just created the App
+	// Service, wait until the window is old enough.
+	if wait := time.Until(end.Add(16 * time.Minute)); wait > 0 {
+		t.Logf("waiting %s for the export window ending %s to be at least 15 minutes in the past",
+			wait.Round(time.Second), end.Format(time.RFC3339))
+		time.Sleep(wait)
 	}
 	return start.Format(time.RFC3339), end.Format(time.RFC3339)
 }
