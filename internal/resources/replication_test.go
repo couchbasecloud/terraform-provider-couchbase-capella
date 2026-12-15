@@ -264,6 +264,31 @@ func testReplicationStateModel(t *testing.T) providerschema.Replication {
 	return state
 }
 
+// TestInitialReplicationStateMemoryThrottler checks that Create can save its first state when the memory
+// throttler values are not configured. They are unknown in the plan, and a state can't have unknown values.
+func TestInitialReplicationStateMemoryThrottler(t *testing.T) {
+	tests := []struct {
+		name           string
+		throttle, want types.Int64
+	}{
+		{name: "an unknown value becomes null", throttle: types.Int64Unknown(), want: types.Int64Null()},
+		{name: "a configured value is kept", throttle: types.Int64Value(5000), want: types.Int64Value(5000)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan := testReplicationPlanModel(t)
+			plan.DcpFlowControlThrottle = tt.throttle
+			plan.ComponentEventsChanLength = tt.throttle
+
+			state := initialReplicationState(plan)
+
+			assert.Equal(t, tt.want, state.DcpFlowControlThrottle)
+			assert.Equal(t, tt.want, state.ComponentEventsChanLength)
+		})
+	}
+}
+
 func emptyReplicationState(ctx context.Context) tfsdk.State {
 	s := ReplicationSchema()
 	return tfsdk.State{Schema: s, Raw: tftypes.NewValue(s.Type().TerraformType(ctx), nil)}

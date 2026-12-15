@@ -682,6 +682,14 @@ func initialReplicationState(plan providerschema.Replication) providerschema.Rep
 	plan.SourceDetails = types.ObjectNull(providerschema.ReplicationSourceDetailsAttributeTypes())
 	plan.TargetDetails = types.ObjectNull(providerschema.ReplicationTargetDetailsAttributeTypes())
 	plan.Audit = types.ObjectNull(providerschema.ReplicationAudit{}.AttributeTypes())
+
+	// Memory throttler values that are not configured are unknown on create. Configured values are kept.
+	if plan.DcpFlowControlThrottle.IsUnknown() {
+		plan.DcpFlowControlThrottle = types.Int64Null()
+	}
+	if plan.ComponentEventsChanLength.IsUnknown() {
+		plan.ComponentEventsChanLength = types.Int64Null()
+	}
 	return plan
 }
 
