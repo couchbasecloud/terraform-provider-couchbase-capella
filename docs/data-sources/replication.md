@@ -133,10 +133,8 @@ Read-Only:
 
 Read-Only:
 
-- `apply_to_deletions` (Boolean) - When true, `regEx` is also applied to deletions, so a deletion is replicated only when its document key matches `regEx`. Requires `documentExcludeOptions.deletion` to be true and a `regEx` that references only the document key. Supported syntax: `META().id` comparisons (=, <, <=, >, >=), `REGEXP_CONTAINS(META().id, "pattern")`, NOT variants, and AND/OR combinations. Parenthesized expressions are not supported. Available in Couchbase Server 7.6.10 and later 7.6 releases, 8.0.1 and later 8.0 releases, and 8.5.0 and later.
- - **Default**: `false`
-- `apply_to_expirations` (Boolean) - When true, `regEx` is also applied to expirations, so an expiration is replicated only when its document key matches `regEx`. Requires `documentExcludeOptions.expiration` to be true and a `regEx` that references only the document key. Supported syntax: `META().id` comparisons (=, <, <=, >, >=), `REGEXP_CONTAINS(META().id, "pattern")`, NOT variants, and AND/OR combinations. Parenthesized expressions are not supported. Available in Couchbase Server 7.6.10 and later 7.6 releases, 8.0.1 and later 8.0 releases, and 8.5.0 and later.
- - **Default**: `false`
+- `apply_to_deletions` (Boolean) - When true, `reg_ex` also applies to deletions, so a deletion is replicated only when its document key matches `reg_ex`. It needs `document_exclude_options.deletion` set to true and a `reg_ex` that uses only the document key: `META().id` comparisons (=, <, <=, >, >=), `REGEXP_CONTAINS(META().id, "pattern")`, their NOT forms, and AND and OR, without parentheses. It needs Couchbase Server 7.6.10 or a later 7.6 release, or 8.0.1 or later, on the source cluster, and on the target cluster of a `twoWay` replication. On an older cluster, true fails with a 412 error at apply. It defaults to false.
+- `apply_to_expirations` (Boolean) - When true, `reg_ex` also applies to expirations, so an expiration is replicated only when its document key matches `reg_ex`. It needs `document_exclude_options.expiration` set to true and a `reg_ex` that uses only the document key: `META().id` comparisons (=, <, <=, >, >=), `REGEXP_CONTAINS(META().id, "pattern")`, their NOT forms, and AND and OR, without parentheses. It needs Couchbase Server 7.6.10 or a later 7.6 release, or 8.0.1 or later, on the source cluster, and on the target cluster of a `twoWay` replication. On an older cluster, true fails with a 412 error at apply. It defaults to false.
 - `reg_ex` (String) - Filter expression to match documents.
 
 

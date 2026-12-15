@@ -61,12 +61,12 @@ conflict_logging = {
 
 `replication.forward_local_only` is false in this example. When it is true, the replication sends only the changes made on the source bucket, and not the changes that reached the source bucket from another replication.
 
-**Warning:** use it only in a full mesh of active-active replications that all have the same filter settings. In any other topology, or with different filters, it can lose data permanently. Terraform cannot check the other replications in the mesh.
+**Warning:** use it only in a full mesh of active-active replications that all have the same filter settings. In any other topology, or with different filters, it can cause data inconsistencies between the buckets in the replication topology. Terraform cannot check the other replications in the mesh.
 
 Before you set it to true:
 
-- The clusters must run Couchbase Server 8.0.3 or later.
-- Cross cluster versioning must be on for the source and target buckets, and on every other bucket in the mesh. Capella does not turn it on for `forward_local_only`. Otherwise the create or update fails with a 412 error.
+- The source cluster, and the target cluster of a `twoWay` replication, must run Couchbase Server 8.0.3 or later. On an older cluster the API refuses the request with a 412 error before it reaches Couchbase Server: a create when `forward_local_only` is true, and an update whenever Terraform sends a change to it.
+- Cross cluster versioning must be on for the source and target buckets, and on every other bucket in the mesh. Capella does not turn it on for `forward_local_only`. Without it, an update fails with a 412 error. A create is asynchronous, so it fails when the create job fails, and Terraform shows the job's error.
 - `mobile_sync_mode` must not be `active`. Terraform rejects the combination at plan time.
 
 # Key filter on deletions and expirations
@@ -89,7 +89,7 @@ filter = {
 
 - `apply_to_deletions` needs `document_exclude_options.deletion = true`, and `apply_to_expirations` needs `document_exclude_options.expiration = true`. Terraform checks this at plan time.
 - The expression may use the document key only: `META().id` comparisons, `REGEXP_CONTAINS(META().id, "pattern")`, their `NOT` forms, and `AND` and `OR`. The API rejects any other expression.
-- It needs Couchbase Server 7.6.10 or a later 7.6 release, 8.0.1 or a later 8.0 release, or 8.5.0 or later.
+- It needs Couchbase Server 7.6.10 or a later 7.6 release, or 8.0.1 or later, on the source cluster and on the target cluster of a `twoWay` replication. On an older cluster the API refuses the request with a 412 error at apply when either flag is true. Older Servers would otherwise ignore the flags and still drop every deletion or expiration.
 
 # Example Walkthrough
 

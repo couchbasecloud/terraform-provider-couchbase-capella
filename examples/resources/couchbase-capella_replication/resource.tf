@@ -68,9 +68,10 @@ resource "couchbase-capella_replication" "mobile_replication" {
 }
 
 # Forward local only sends only the changes made on the source bucket. Use it only in a full mesh of
-# active-active replications with the same filters on every replication, or data can be lost. It needs
-# Couchbase Server 8.0.3 or later and cross cluster versioning on both buckets, which the create does not
-# turn on, and it cannot be used with mobile_sync_mode = "active".
+# active-active replications with the same filters on every replication, or the buckets in the topology
+# can become inconsistent. It needs Couchbase Server 8.0.3 or later on the source cluster, and on the
+# target cluster of a twoWay replication, and cross cluster versioning on both buckets, which the create
+# does not turn on. It cannot be used with mobile_sync_mode = "active".
 resource "couchbase-capella_replication" "forward_local_only_replication" {
   organization_id = "ffffffff-aaaa-1414-eeee-000000000000"
   project_id      = "ffffffff-aaaa-1414-eeee-000000000000"
@@ -87,7 +88,9 @@ resource "couchbase-capella_replication" "forward_local_only_replication" {
 }
 
 # The key expression also applies to deletions and expirations, so only those of documents whose key
-# starts with "airline_" are replicated. Each flag needs its document exclude option set to true.
+# starts with "airline_" are replicated. Each flag needs its document exclude option set to true, and
+# Couchbase Server 7.6.10 or a later 7.6 release, or 8.0.1 or later, on the source cluster and on the
+# target cluster of a twoWay replication. An older cluster gets a 412 error at apply.
 resource "couchbase-capella_replication" "key_filter_replication" {
   organization_id = "ffffffff-aaaa-1414-eeee-000000000000"
   project_id      = "ffffffff-aaaa-1414-eeee-000000000000"

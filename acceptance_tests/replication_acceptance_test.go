@@ -252,6 +252,7 @@ func TestAccReplicationResourceFilter(t *testing.T) {
 // TestAccReplicationResourceKeyFilter applies the key expression to deletions and expirations, imports,
 // turns one flag off, and removes the expression, which turns the other one off.
 func TestAccReplicationResourceKeyFilter(t *testing.T) {
+	requireKeyFilterServerVersion(t)
 	requireReplicationAnchor(t)
 	buckets := newReplicationTestBuckets(false)
 
@@ -968,6 +969,17 @@ func requireConflictLoggingServerVersion(t *testing.T) {
 	major, _, _ := strings.Cut(globalServerVersion, ".")
 	if version, err := strconv.Atoi(major); err != nil || version < 8 {
 		t.Skipf("conflict logging needs Couchbase Server 8.0 or later, and TF_VAR_server_version is %q", globalServerVersion)
+	}
+}
+
+// requireKeyFilterServerVersion skips a test below Couchbase Server 7.6. The key filter flags need 7.6.10
+// or a later 7.6 release, or 8.0.1 or later, but TF_VAR_server_version has no patch level, so an older 7.6
+// or 8.0 cluster fails the test instead of skipping it.
+func requireKeyFilterServerVersion(t *testing.T) {
+	t.Helper()
+	version, err := strconv.ParseFloat(globalServerVersion, 64)
+	if err != nil || version < 7.6 {
+		t.Skipf("the key filter flags need Couchbase Server 7.6.10 or later, and TF_VAR_server_version is %q", globalServerVersion)
 	}
 }
 
