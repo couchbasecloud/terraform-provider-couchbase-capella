@@ -97,8 +97,12 @@ func computedReplicationMappingsAttribute() *schema.SetNestedAttribute {
 
 func computedReplicationFilterAttribute() *schema.SingleNestedAttribute {
 	excludeAttrs := make(map[string]schema.Attribute)
-	capellaschema.AddAttr(excludeAttrs, "deletion", replicationBuilder, computedBool())
-	capellaschema.AddAttr(excludeAttrs, "expiration", replicationBuilder, computedBool())
+	excludeDeletion := computedBool()
+	capellaschema.AddAttr(excludeAttrs, "deletion", replicationBuilder, excludeDeletion)
+	excludeDeletion.MarkdownDescription = capellaschema.ReplicationExcludeDeletionDescription
+	excludeExpiration := computedBool()
+	capellaschema.AddAttr(excludeAttrs, "expiration", replicationBuilder, excludeExpiration)
+	excludeExpiration.MarkdownDescription = capellaschema.ReplicationExcludeExpirationDescription
 	capellaschema.AddAttr(excludeAttrs, "ttl", replicationBuilder, computedBool())
 	capellaschema.AddAttr(excludeAttrs, "binary", replicationBuilder, computedBool())
 

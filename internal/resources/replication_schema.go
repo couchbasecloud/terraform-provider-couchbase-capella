@@ -101,8 +101,12 @@ func ReplicationSchema() schema.Schema {
 	})
 
 	excludeAttrs := make(map[string]schema.Attribute)
-	capellaschema.AddAttr(excludeAttrs, "deletion", replicationBuilder, boolDefaultAttribute(false, optional, computed))
-	capellaschema.AddAttr(excludeAttrs, "expiration", replicationBuilder, boolDefaultAttribute(false, optional, computed))
+	excludeDeletion := boolDefaultAttribute(false, optional, computed)
+	capellaschema.AddAttr(excludeAttrs, "deletion", replicationBuilder, excludeDeletion)
+	excludeDeletion.MarkdownDescription = capellaschema.ReplicationExcludeDeletionDescription
+	excludeExpiration := boolDefaultAttribute(false, optional, computed)
+	capellaschema.AddAttr(excludeAttrs, "expiration", replicationBuilder, excludeExpiration)
+	excludeExpiration.MarkdownDescription = capellaschema.ReplicationExcludeExpirationDescription
 	capellaschema.AddAttr(excludeAttrs, "ttl", replicationBuilder, boolDefaultAttribute(false, optional, computed))
 	capellaschema.AddAttr(excludeAttrs, "binary", replicationBuilder, boolDefaultAttribute(false, optional, computed))
 

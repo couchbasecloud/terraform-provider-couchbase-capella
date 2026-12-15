@@ -73,6 +73,11 @@ const (
 	ReplicationDocumentExcludeOptionsDescription = "\n - The kinds of document change that are not replicated."
 	ReplicationExpressionsDescription            = "\n - The filter expression. Only documents that match it are replicated."
 
+	ReplicationExcludeDeletionDescription = "\n - When true, deletions are filtered out. If `expressions.apply_to_deletions` is also true, " +
+		"deletions whose document key matches `expressions.reg_ex` are still replicated.\n - **Default**: `false`"
+	ReplicationExcludeExpirationDescription = "\n - When true, expirations are filtered out. If `expressions.apply_to_expirations` is also true, " +
+		"expirations whose document key matches `expressions.reg_ex` are still replicated.\n - **Default**: `false`"
+
 	ReplicationApplyToDeletionsDescription = "\n - When true, `reg_ex` also applies to deletions, so a deletion is replicated only when " +
 		"its document key matches `reg_ex`. It needs `document_exclude_options.deletion` set to true" + replicationApplyToRequirements
 	ReplicationApplyToExpirationsDescription = "\n - When true, `reg_ex` also applies to expirations, so an expiration is replicated only when " +

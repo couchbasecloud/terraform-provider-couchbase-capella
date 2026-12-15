@@ -237,9 +237,9 @@ Optional:
 
 - `binary` (Boolean) - When true, binary documents are filtered.
  - **Default**: `false`
-- `deletion` (Boolean) - When true, deletions are filtered out. If `expressions.applyToDeletions` is also true, deletions whose document key matches `expressions.regEx` are still replicated.
+- `deletion` (Boolean) - When true, deletions are filtered out. If `expressions.apply_to_deletions` is also true, deletions whose document key matches `expressions.reg_ex` are still replicated.
  - **Default**: `false`
-- `expiration` (Boolean) - When true, expirations are filtered out. If `expressions.applyToExpirations` is also true, expirations whose document key matches `expressions.regEx` are still replicated.
+- `expiration` (Boolean) - When true, expirations are filtered out. If `expressions.apply_to_expirations` is also true, expirations whose document key matches `expressions.reg_ex` are still replicated.
  - **Default**: `false`
 - `ttl` (Boolean) - When true, TTL value is removed from the replicated documents.
  - **Default**: `false`
