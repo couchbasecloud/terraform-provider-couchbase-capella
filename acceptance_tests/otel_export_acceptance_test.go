@@ -196,6 +196,7 @@ data "couchbase-capella_otel_export_integrations" "%[2]s" {
 // changes its redaction policy and log sources, imports it and deletes it.
 func TestAccOtelLogsExportResource(t *testing.T) {
 	key := otelDatadogKey(t)
+	last4 := key[len(key)-4:]
 
 	name := randomStringWithPrefix("tf_acc_otel_logs_")
 	res := "couchbase-capella_otel_logs_export." + name
@@ -218,8 +219,25 @@ func TestAccOtelLogsExportResource(t *testing.T) {
 					resource.TestCheckResourceAttr(res, "tags.env", "acc"),
 					resource.TestCheckResourceAttrSet(res, "connection_status"),
 
+					resource.TestCheckResourceAttrPair(single, "id", res, "id"),
+					resource.TestCheckResourceAttrPair(single, "name", res, "name"),
+					resource.TestCheckResourceAttr(single, "kind", "datadog"),
 					resource.TestCheckResourceAttr(single, "signal", "logs"),
+					resource.TestCheckResourceAttr(single, "enabled", "false"),
+					resource.TestCheckResourceAttr(single, "destination.endpoint", "https://otlp.datadoghq.com/v1/logs"),
+					resource.TestCheckResourceAttr(single, "destination.credential.secret_last4", last4),
+					resource.TestCheckResourceAttr(single, "targets.#", "1"),
+					resource.TestCheckResourceAttr(single, "targets.0.cluster_id", globalClusterId),
+					resource.TestCheckResourceAttr(single, "targets.0.log_sources.#", "2"),
+					resource.TestCheckTypeSetElemAttr(single, "targets.0.log_sources.*", "query"),
+					resource.TestCheckTypeSetElemAttr(single, "targets.0.log_sources.*", "audit"),
+					resource.TestCheckResourceAttr(single, "redaction.policy.redact_query_text", "true"),
+					resource.TestCheckResourceAttr(single, "redaction.policy.redact_document_keys", "true"),
 					resource.TestCheckResourceAttr(single, "redaction.policy.redact_user_names", "true"),
+					resource.TestCheckResourceAttr(single, "tags.env", "acc"),
+					resource.TestCheckResourceAttrSet(single, "connection_status"),
+					resource.TestCheckResourceAttrSet(single, "audit.created_by"),
+					resource.TestCheckResourceAttrSet(single, "audit.created_at"),
 				),
 			},
 			{
@@ -231,7 +249,15 @@ func TestAccOtelLogsExportResource(t *testing.T) {
 					resource.TestCheckResourceAttr(res, "redaction.policy.redact_query_text", "false"),
 					resource.TestCheckResourceAttr(res, "redaction.policy.redact_user_names", "true"),
 					resource.TestCheckNoResourceAttr(res, "tags"),
+					resource.TestCheckResourceAttr(single, "enabled", "true"),
+					resource.TestCheckResourceAttr(single, "targets.0.cluster_id", globalClusterId),
+					resource.TestCheckResourceAttr(single, "targets.0.log_sources.#", "3"),
+					resource.TestCheckTypeSetElemAttr(single, "targets.0.log_sources.*", "query"),
+					resource.TestCheckTypeSetElemAttr(single, "targets.0.log_sources.*", "audit"),
+					resource.TestCheckTypeSetElemAttr(single, "targets.0.log_sources.*", "http"),
 					resource.TestCheckResourceAttr(single, "redaction.policy.redact_query_text", "false"),
+					resource.TestCheckResourceAttr(single, "redaction.policy.redact_document_keys", "true"),
+					resource.TestCheckResourceAttr(single, "redaction.policy.redact_user_names", "true"),
 				),
 			},
 			{
@@ -249,6 +275,39 @@ func TestAccOtelLogsExportResource(t *testing.T) {
 				},
 				// The API never returns the secret.
 				ImportStateVerifyIgnore: []string{"destination.credential.secret"},
+			},
+		},
+	})
+}
+
+// TestAccOtelLogsExportResourceDefaults creates a logs export with only the required
+// attributes and checks the defaults and computed values Capella fills in.
+func TestAccOtelLogsExportResourceDefaults(t *testing.T) {
+	key := otelDatadogKey(t)
+	last4 := key[len(key)-4:]
+
+	name := randomStringWithPrefix("tf_acc_otel_logs_defaults_")
+	res := "couchbase-capella_otel_logs_export." + name
+
+	resource.ParallelTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		CheckDestroy:             testAccCheckOtelExportDestroy(t, "couchbase-capella_otel_logs_export"),
+		Steps: []resource.TestStep{
+			{
+				Config: testAccOtelLogsExportConfig(name, key, `["audit"]`, true, ""),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttrSet(res, "id"),
+					resource.TestCheckResourceAttr(res, "enabled", "true"),
+					resource.TestCheckNoResourceAttr(res, "tags"),
+					resource.TestCheckResourceAttrSet(res, "destination.credential.header_name"),
+					resource.TestCheckResourceAttr(res, "destination.credential.secret_last4", last4),
+					resource.TestCheckResourceAttrSet(res, "connection_status"),
+					resource.TestCheckResourceAttrSet(res, "audit.created_by"),
+					resource.TestCheckResourceAttrSet(res, "audit.created_at"),
+					resource.TestCheckResourceAttrSet(res, "audit.modified_by"),
+					resource.TestCheckResourceAttrSet(res, "audit.modified_at"),
+					resource.TestCheckResourceAttr(res, "audit.version", "1"),
+				),
 			},
 		},
 	})
