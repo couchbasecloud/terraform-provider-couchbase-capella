@@ -26,7 +26,7 @@ func OtelMetricsExportSchema() schema.Schema {
 	capellaschema.AddAttr(attrs, "name", otelMetricsExportBuilder, stringAttribute([]string{required}, stringvalidator.LengthAtLeast(1)))
 	capellaschema.AddAttr(attrs, "kind", otelMetricsExportBuilder, stringAttribute([]string{required, requiresReplace},
 		stringvalidator.OneOf("datadog", "dynatrace", "customEndpoint")))
-	capellaschema.AddAttr(attrs, "destination", otelMetricsExportBuilder, otelExportDestinationAttribute())
+	capellaschema.AddAttr(attrs, "destination", otelMetricsExportBuilder, otelExportDestinationAttribute(otelMetricsExportBuilder))
 	capellaschema.AddAttr(attrs, "targets", otelMetricsExportBuilder, otelMetricsExportTargetsAttribute())
 	capellaschema.AddAttr(attrs, "metrics", otelMetricsExportBuilder, otelMetricsExportMetricsAttribute())
 	capellaschema.AddAttr(attrs, "tags", otelMetricsExportBuilder, &schema.MapAttribute{
@@ -47,26 +47,28 @@ func OtelMetricsExportSchema() schema.Schema {
 	}
 }
 
-func otelExportDestinationAttribute() *schema.SingleNestedAttribute {
+// otelExportDestinationAttribute is the destination of a metrics or logs export. builder looks up
+// the descriptions for the resource it is part of.
+func otelExportDestinationAttribute(builder *capellaschema.SchemaBuilder) *schema.SingleNestedAttribute {
 	credentialAttrs := make(map[string]schema.Attribute)
-	capellaschema.AddAttr(credentialAttrs, "header_name", otelMetricsExportBuilder, &schema.StringAttribute{
+	capellaschema.AddAttr(credentialAttrs, "header_name", builder, &schema.StringAttribute{
 		Optional:      true,
 		Computed:      true,
 		PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 	}, "CreateOtelExportCredentialRequest")
-	capellaschema.AddAttr(credentialAttrs, "secret", otelMetricsExportBuilder,
+	capellaschema.AddAttr(credentialAttrs, "secret", builder,
 		stringAttribute([]string{required, sensitive}, stringvalidator.LengthAtLeast(1)), "CreateOtelExportCredentialRequest")
-	capellaschema.AddAttr(credentialAttrs, "secret_last4", otelMetricsExportBuilder, stringAttribute([]string{computed}), "DestinationResponse")
+	capellaschema.AddAttr(credentialAttrs, "secret_last4", builder, stringAttribute([]string{computed}), "DestinationResponse")
 
 	destinationAttrs := make(map[string]schema.Attribute)
-	capellaschema.AddAttr(destinationAttrs, "endpoint", otelMetricsExportBuilder,
+	capellaschema.AddAttr(destinationAttrs, "endpoint", builder,
 		stringAttribute([]string{required}, stringvalidator.LengthAtLeast(1)), "CreateOtelExportDestinationRequest")
-	capellaschema.AddAttr(destinationAttrs, "headers", otelMetricsExportBuilder, &schema.MapAttribute{
+	capellaschema.AddAttr(destinationAttrs, "headers", builder, &schema.MapAttribute{
 		Optional:    true,
 		ElementType: types.StringType,
 		Validators:  []validator.Map{mapvalidator.SizeAtLeast(1)},
 	}, "CreateOtelExportDestinationRequest")
-	capellaschema.AddAttr(destinationAttrs, "credential", otelMetricsExportBuilder, &schema.SingleNestedAttribute{
+	capellaschema.AddAttr(destinationAttrs, "credential", builder, &schema.SingleNestedAttribute{
 		Required:   true,
 		Attributes: credentialAttrs,
 	}, "CreateOtelExportDestinationRequest")

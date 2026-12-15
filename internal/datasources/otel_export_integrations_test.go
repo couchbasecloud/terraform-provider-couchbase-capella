@@ -36,6 +36,7 @@ var (
 	otelTestLogsIntegration = `{"id":"` + otelTestLogsId + `","name":"collector-logs","kind":"customEndpoint","signal":"logs",
 "destination":{"endpoint":"https://collector.example.com/v1/logs"},
 "targets":[{"clusterId":"ffffffff-aaaa-1414-eeee-000000000003","logSources":["query","audit"]}],
+"redaction":{"policy":{"redactQueryText":true,"redactDocumentKeys":false,"redactUserNames":true}},
 "enabled":false,"connectionStatus":"failed","connectionFailure":"credentialRejected","audit":` + otelTestAudit + `}`
 )
 
@@ -56,6 +57,8 @@ func (s *otelExportStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == base+"/"+otelTestMetricsId:
 		_, _ = fmt.Fprintf(w, otelTestMetricsIntegration, `,"credential":{"headerName":"dd-api-key","secretLast4":"7f2a"}`)
+	case r.Method == http.MethodGet && r.URL.Path == base+"/"+otelTestLogsId:
+		_, _ = w.Write([]byte(otelTestLogsIntegration))
 	case r.Method == http.MethodGet && r.URL.Path == base:
 		s.queries = append(s.queries, r.URL.RawQuery)
 		var items []string
@@ -97,6 +100,7 @@ func TestOtelExportDataSourcesAgainstAFakeAPI(t *testing.T) {
 	defer server.Close()
 
 	const single = "data.couchbase-capella_otel_export_integration.one"
+	const logsOne = "data.couchbase-capella_otel_export_integration.logs_one"
 	const all = "data.couchbase-capella_otel_export_integrations.all"
 	const logs = "data.couchbase-capella_otel_export_integrations.logs"
 
@@ -110,6 +114,12 @@ data "couchbase-capella_otel_export_integration" "one" {
   id              = %[3]q
 }
 
+data "couchbase-capella_otel_export_integration" "logs_one" {
+  organization_id = %[1]q
+  project_id      = %[2]q
+  id              = %[4]q
+}
+
 data "couchbase-capella_otel_export_integrations" "all" {
   organization_id = %[1]q
   project_id      = %[2]q
@@ -120,7 +130,7 @@ data "couchbase-capella_otel_export_integrations" "logs" {
   project_id      = %[2]q
   signal          = "logs"
 }
-`, otelTestOrganizationId, otelTestProjectId, otelTestMetricsId),
+`, otelTestOrganizationId, otelTestProjectId, otelTestMetricsId, otelTestLogsId),
 			Check: resource.ComposeAggregateTestCheckFunc(
 				resource.TestCheckResourceAttr(single, "name", "datadog-metrics"),
 				resource.TestCheckResourceAttr(single, "kind", "datadog"),
@@ -138,15 +148,26 @@ data "couchbase-capella_otel_export_integrations" "logs" {
 				resource.TestCheckResourceAttr(single, "enabled", "true"),
 				resource.TestCheckResourceAttr(single, "connection_status", "healthy"),
 				resource.TestCheckResourceAttr(single, "audit.version", "2"),
+				resource.TestCheckNoResourceAttr(single, "redaction"),
+
+				resource.TestCheckResourceAttr(logsOne, "signal", "logs"),
+				resource.TestCheckResourceAttr(logsOne, "redaction.policy.redact_query_text", "true"),
+				resource.TestCheckResourceAttr(logsOne, "redaction.policy.redact_document_keys", "false"),
+				resource.TestCheckResourceAttr(logsOne, "redaction.policy.redact_user_names", "true"),
 
 				resource.TestCheckResourceAttr(all, "data.#", "2"),
 				resource.TestCheckNoResourceAttr(all, "data.0.destination.credential"),
 				resource.TestCheckResourceAttr(all, "data.1.signal", "logs"),
 				resource.TestCheckResourceAttr(all, "data.1.connection_failure", "credentialRejected"),
 				resource.TestCheckResourceAttr(all, "data.1.targets.0.log_sources.1", "audit"),
+				resource.TestCheckNoResourceAttr(all, "data.0.redaction"),
+				resource.TestCheckResourceAttr(all, "data.1.redaction.policy.redact_query_text", "true"),
+				resource.TestCheckResourceAttr(all, "data.1.redaction.policy.redact_document_keys", "false"),
+				resource.TestCheckResourceAttr(all, "data.1.redaction.policy.redact_user_names", "true"),
 
 				resource.TestCheckResourceAttr(logs, "data.#", "1"),
 				resource.TestCheckResourceAttr(logs, "data.0.id", otelTestLogsId),
+				resource.TestCheckResourceAttr(logs, "data.0.redaction.policy.redact_document_keys", "false"),
 			),
 		}},
 	})

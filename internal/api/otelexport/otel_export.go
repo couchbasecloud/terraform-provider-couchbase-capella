@@ -13,6 +13,7 @@ type GetOtelExportIntegrationResponse struct {
 	Targets     []ExportTarget      `json:"targets"`
 	Tags        map[string]string   `json:"tags,omitempty"`
 	Metrics     []MetricSelection   `json:"metrics,omitempty"`
+	Redaction   *Redaction          `json:"redaction,omitempty"`
 	MetricsAsOf *string             `json:"metricsAsOf,omitempty"`
 	Enabled     bool                `json:"enabled"`
 
@@ -103,4 +104,45 @@ type UpdateDestinationRequest struct {
 	Endpoint   string            `json:"endpoint"`
 	Headers    map[string]string `json:"headers"`
 	Credential CredentialRequest `json:"credential"`
+}
+
+// Redaction is what a logs integration strips from record content before it exports it.
+type Redaction struct {
+	Policy RedactionPolicy `json:"policy"`
+}
+
+// RedactionPolicy is the set of redactions applied to every log source. Every flag is sent: the
+// API stores an omitted flag as false.
+type RedactionPolicy struct {
+	RedactQueryText    bool `json:"redactQueryText"`
+	RedactDocumentKeys bool `json:"redactDocumentKeys"`
+	RedactUserNames    bool `json:"redactUserNames"`
+}
+
+// LogsTarget is one cluster a logs integration collects from.
+type LogsTarget struct {
+	ClusterId  string   `json:"clusterId"`
+	LogSources []string `json:"logSources"`
+}
+
+// CreateOtelExportLogsRequest creates a logs integration. Create always starts enabled, and the
+// API refuses a logs integration without a redaction policy.
+type CreateOtelExportLogsRequest struct {
+	Name        string                   `json:"name"`
+	Kind        string                   `json:"kind"`
+	Destination CreateDestinationRequest `json:"destination"`
+	Targets     []LogsTarget             `json:"targets"`
+	Redaction   Redaction                `json:"redaction"`
+	Tags        map[string]string        `json:"tags,omitempty"`
+}
+
+// UpdateOtelExportLogsRequest replaces a logs integration's settings. Every field is sent: an
+// omitted field keeps its stored value, so leaving one out would not remove it.
+type UpdateOtelExportLogsRequest struct {
+	Name        string                   `json:"name"`
+	Enabled     bool                     `json:"enabled"`
+	Destination UpdateDestinationRequest `json:"destination"`
+	Targets     []LogsTarget             `json:"targets"`
+	Redaction   Redaction                `json:"redaction"`
+	Tags        map[string]string        `json:"tags"`
 }

@@ -74,7 +74,7 @@ func NewOtelMetricsExport(
 	organizationId, projectId string,
 	secret types.String,
 ) (*OtelMetricsExport, error) {
-	audit, diags := types.ObjectValueFrom(ctx, CouchbaseAuditData{}.AttributeTypes(), NewCouchbaseAuditData(integration.Audit))
+	audit, diags := types.ObjectValueFrom(ctx, CouchbaseAuditData{}.AttributeTypes(), NewCouchbaseAuditDataRFC3339(integration.Audit))
 	if diags.HasError() {
 		return nil, fmt.Errorf("%w: %v", errors.ErrUnableToConvertAuditData, diags.Errors())
 	}

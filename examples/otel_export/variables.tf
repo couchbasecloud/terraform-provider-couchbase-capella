@@ -22,7 +22,7 @@ variable "otel_export_signal" {
 }
 
 variable "cluster_id" {
-  description = "Capella Cluster ID to export metrics from"
+  description = "Capella Cluster ID to export metrics or logs from"
 }
 
 variable "otel_export_secret" {
@@ -40,5 +40,23 @@ variable "otel_metrics_export" {
     services = list(string)
     enabled  = optional(bool, true)
     tags     = optional(map(string))
+  })
+}
+
+variable "otel_logs_export" {
+  description = "OpenTelemetry logs export configuration"
+
+  type = object({
+    name        = string
+    kind        = string
+    endpoint    = string
+    log_sources = list(string)
+    redaction = object({
+      redact_query_text    = bool
+      redact_document_keys = bool
+      redact_user_names    = bool
+    })
+    enabled = optional(bool, true)
+    tags    = optional(map(string))
   })
 }

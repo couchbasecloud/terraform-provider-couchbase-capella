@@ -34,6 +34,7 @@ type OtelExportIntegrationData struct {
 	Targets           []OtelExportTargetData          `tfsdk:"targets"`
 	Tags              map[string]types.String         `tfsdk:"tags"`
 	Metrics           []OtelExportMetricSelectionData `tfsdk:"metrics"`
+	Redaction         *OtelExportRedaction            `tfsdk:"redaction"`
 	MetricsAsOf       types.String                    `tfsdk:"metrics_as_of"`
 	Enabled           types.Bool                      `tfsdk:"enabled"`
 	ConnectionStatus  types.String                    `tfsdk:"connection_status"`
@@ -111,6 +112,7 @@ func NewOtelExportIntegrationData(integration otelexportapi.GetOtelExportIntegra
 		Targets:           targets,
 		Tags:              stringMapValues(integration.Tags),
 		Metrics:           metrics,
+		Redaction:         NewOtelExportRedaction(integration.Redaction),
 		MetricsAsOf:       types.StringPointerValue(integration.MetricsAsOf),
 		Enabled:           types.BoolValue(integration.Enabled),
 		ConnectionStatus:  types.StringValue(integration.ConnectionStatus),
