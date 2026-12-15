@@ -14,6 +14,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/objectplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -23,7 +24,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/resources/custom_plan_modifiers"
 	providerschema "github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/schema"
 )
 
@@ -496,15 +496,15 @@ func TestReplicationSchemaKeepsUnconfiguredPauseValues(t *testing.T) {
 		require.True(t, ok, "%s is %T, want *schema.Int64Attribute", name, conflictLogging.Attributes[name])
 		assert.True(t, attribute.Optional && attribute.Computed, "%s must be optional and computed", name)
 		require.Len(t, attribute.PlanModifiers, 1)
-		assert.Equal(t, custom_plan_modifiers.UseStateValueUnlessConfiguredInt64().Description(t.Context()),
+		assert.Equal(t, int64planmodifier.UseStateForUnknown().Description(t.Context()),
 			attribute.PlanModifiers[0].Description(t.Context()))
 	}
 }
 
-// TestReplicationUpdateKeepsNullPauseValues covers a replication whose API returns no pause values, so
-// they are null in state. When only priority changes, the plan keeps them null and the update request
-// does not send conflict logging again.
-func TestReplicationUpdateKeepsNullPauseValues(t *testing.T) {
+// TestReplicationUpdateWithNullPauseValues covers a replication whose pause values are null in state, for
+// example because the API did not have them yet. When only priority changes, the plan leaves them unknown,
+// as the API can return values after the update, and the request does not send conflict logging again.
+func TestReplicationUpdateWithNullPauseValues(t *testing.T) {
 	ctx := context.Background()
 
 	stateModel := testReplicationRequestModel(t)
@@ -539,12 +539,12 @@ func TestReplicationUpdateKeepsNullPauseValues(t *testing.T) {
 			req.PlanValue = resp.PlanValue
 		}
 		assertNoDiags(t, resp.Diagnostics)
-		assert.True(t, resp.PlanValue.IsNull(), "%s: got %s, want the null state value", name, resp.PlanValue)
+		assert.True(t, resp.PlanValue.IsUnknown(), "%s: got %s, want unknown: the API may return a value", name, resp.PlanValue)
 	}
 
 	plan := stateModel
 	plan.Priority = types.StringValue("low")
-	plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Null(), types.Int64Null())
+	plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Unknown(), types.Int64Unknown())
 
 	got, err := updateReplicationRequest(ctx, plan, stateModel)
 	require.NoError(t, err)

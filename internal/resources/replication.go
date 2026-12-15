@@ -1132,7 +1132,9 @@ func conflictLoggingEqual(a, b *providerschema.ReplicationConflictLogging) bool 
 		conflictLoggingPauseEqual(a, b)
 }
 
-// conflictLoggingPauseEqual reports whether two non-nil conflict_logging blocks have the same pause values.
-func conflictLoggingPauseEqual(a, b *providerschema.ReplicationConflictLogging) bool {
-	return a.PauseThreshold.Equal(b.PauseThreshold) && a.MonitorDurationInSeconds.Equal(b.MonitorDurationInSeconds)
+// conflictLoggingPauseEqual reports whether a plan leaves the pause values in state as they are. Both blocks
+// are non-nil. An unknown plan value is one that is not configured, so it is not a change.
+func conflictLoggingPauseEqual(plan, state *providerschema.ReplicationConflictLogging) bool {
+	return (plan.PauseThreshold.IsUnknown() || plan.PauseThreshold.Equal(state.PauseThreshold)) &&
+		(plan.MonitorDurationInSeconds.IsUnknown() || plan.MonitorDurationInSeconds.Equal(state.MonitorDurationInSeconds))
 }

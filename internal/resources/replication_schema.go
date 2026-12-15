@@ -12,7 +12,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 
-	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/resources/custom_plan_modifiers"
 	capellaschema "github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/schema"
 )
 
@@ -209,14 +208,12 @@ func conflictLoggingAttribute() *schema.SingleNestedAttribute {
 	loggingRules.MarkdownDescription = capellaschema.ReplicationLoggingRulesDescription
 
 	// The API keeps the stored pause values when a request leaves them out, so a value that is not
-	// configured is the one in state. That can be null, when the API does not have the fields yet. On a
-	// cluster older than Couchbase Server 8.0.3 the API returns 0.
-	pauseThreshold := int64Attribute(optional, computed)
-	pauseThreshold.PlanModifiers = []planmodifier.Int64{custom_plan_modifiers.UseStateValueUnlessConfiguredInt64()}
+	// configured is the one in state. A null in state stays unknown in the plan, since the API can return a
+	// value for it after the update.
+	pauseThreshold := int64Attribute(optional, computed, useStateForUnknown)
 	capellaschema.AddAttr(conflictLoggingAttrs, "pause_threshold", replicationBuilder, pauseThreshold)
 	pauseThreshold.MarkdownDescription = capellaschema.ReplicationPauseThresholdDescription
-	monitorDuration := int64Attribute(optional, computed)
-	monitorDuration.PlanModifiers = []planmodifier.Int64{custom_plan_modifiers.UseStateValueUnlessConfiguredInt64()}
+	monitorDuration := int64Attribute(optional, computed, useStateForUnknown)
 	capellaschema.AddAttr(conflictLoggingAttrs, "monitor_duration_in_seconds", replicationBuilder, monitorDuration)
 	monitorDuration.MarkdownDescription = capellaschema.ReplicationMonitorDurationDescription
 
