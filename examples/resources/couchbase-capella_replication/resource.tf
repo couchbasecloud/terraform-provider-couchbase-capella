@@ -62,3 +62,20 @@ resource "couchbase-capella_replication" "mobile_replication" {
     }
   }
 }
+
+# The memory throttler settings lower the memory the replication uses, at the cost of throughput. They need
+# Couchbase Server 8.5 or later on the source cluster, and on the target cluster of a twoWay replication.
+resource "couchbase-capella_replication" "memory_throttled_replication" {
+  organization_id = "ffffffff-aaaa-1414-eeee-000000000000"
+  project_id      = "ffffffff-aaaa-1414-eeee-000000000000"
+  cluster_id      = "ffffffff-aaaa-1414-eeee-000000000000"
+  source_bucket   = "dHJhdmVsLXNhbXBsZQ=="
+
+  target = {
+    cluster = "aaaaaaaa-bbbb-1414-eeee-000000000000"
+    bucket  = "dHJhdmVsLXNhbXBsZQ=="
+  }
+
+  dcp_flow_control_throttle    = 50
+  component_events_chan_length = 5000
+}

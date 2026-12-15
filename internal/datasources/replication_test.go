@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
@@ -140,6 +141,8 @@ func TestReplicationRead(t *testing.T) {
 			Expressions: &providerschema.ReplicationDataFilterExpressions{RegEx: types.StringValue("^a")},
 		}, got.Filter)
 		assert.Equal(t, "active", got.MobileSyncMode.ValueString())
+		assert.True(t, got.DcpFlowControlThrottle.IsNull(), "a GET without dcpFlowControlThrottle reads as null")
+		assert.True(t, got.ComponentEventsChanLength.IsNull(), "a GET without componentEventsChanLength reads as null")
 		require.NotNil(t, got.ConflictLogging)
 		assert.Equal(t, "bG9ncw==", got.ConflictLogging.Bucket.ValueString())
 		assert.True(t, got.ConflictLogging.LoggingRules.Elements()["sales.orders"].IsNull(), "a null rule stays null")
@@ -149,6 +152,18 @@ func TestReplicationRead(t *testing.T) {
 		assert.False(t, got.SourceDetails.IsNull())
 		assert.False(t, got.TargetDetails.IsNull())
 		assert.False(t, got.Audit.IsNull())
+	})
+
+	t.Run("memory throttler values from the API are written", func(t *testing.T) {
+		body := strings.Replace(testReplicationGetBody, `"mobileSyncMode": "active",`,
+			`"mobileSyncMode": "active", "dcpFlowControlThrottle": 50, "componentEventsChanLength": 5000,`, 1)
+		resp := readReplication(t, newReplicationTestData(t, http.StatusOK, body))
+		require.False(t, resp.Diagnostics.HasError(), "%v", resp.Diagnostics.Errors())
+
+		var got providerschema.ReplicationData
+		require.False(t, resp.State.Get(context.Background(), &got).HasError())
+		assert.Equal(t, types.Int64Value(50), got.DcpFlowControlThrottle)
+		assert.Equal(t, types.Int64Value(5000), got.ComponentEventsChanLength)
 	})
 
 	t.Run("a missing replication is an error that explains which cluster to use", func(t *testing.T) {

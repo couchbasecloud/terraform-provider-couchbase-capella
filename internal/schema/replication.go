@@ -42,6 +42,14 @@ const (
 // Couchbase Server accepts.
 const ReplicationNetworkUsageLimitMax = 1000000
 
+// The ranges of dcp_flow_control_throttle and component_events_chan_length that Couchbase Server accepts.
+const (
+	ReplicationDCPFlowControlThrottleMin    = 5
+	ReplicationDCPFlowControlThrottleMax    = 100
+	ReplicationComponentEventsChanLengthMin = 1000
+	ReplicationComponentEventsChanLengthMax = 10000
+)
+
 // ReplicationResourceDescription describes the replication resource.
 const ReplicationResourceDescription = "This resource allows you to manage an XDCR replication from a bucket in an " +
 	"operational cluster to a bucket in another cluster.\n\n" +
@@ -110,6 +118,11 @@ type Replication struct {
 
 	MobileSyncMode  types.String                `tfsdk:"mobile_sync_mode"`
 	ConflictLogging *ReplicationConflictLogging `tfsdk:"conflict_logging"`
+
+	// DcpFlowControlThrottle and ComponentEventsChanLength are null when the source cluster is older
+	// than Couchbase Server 8.5, since the API does not return them.
+	DcpFlowControlThrottle    types.Int64 `tfsdk:"dcp_flow_control_throttle"`
+	ComponentEventsChanLength types.Int64 `tfsdk:"component_events_chan_length"`
 
 	// ReverseReplicationId is only returned by the create job, so it is kept from prior state.
 	ReverseReplicationId types.String `tfsdk:"reverse_replication_id"`
@@ -324,26 +337,28 @@ func NewReplication(
 	}
 
 	return &Replication{
-		Id:                   types.StringValue(resp.Id),
-		OrganizationId:       types.StringValue(organizationId),
-		ProjectId:            types.StringValue(projectId),
-		ClusterId:            types.StringValue(clusterId),
-		SourceBucket:         sourceBucket,
-		Target:               newReplicationTarget(resp.Target, prior.Target),
-		Direction:            types.StringValue(resp.Direction),
-		Priority:             types.StringValue(resp.Priority),
-		NetworkUsageLimit:    types.Int64Value(resp.NetworkUsageLimit),
-		Mappings:             mappings,
-		Filter:               newReplicationFilter(resp.Filter, prior.Filter),
-		MobileSyncMode:       types.StringValue(mobileSyncMode),
-		ConflictLogging:      conflictLogging,
-		ReverseReplicationId: reverseReplicationId,
-		Status:               types.StringValue(string(resp.Status)),
-		ChangesLeft:          types.Int64Value(resp.ChangesLeft),
-		Error:                replicationError,
-		SourceDetails:        sourceDetails,
-		TargetDetails:        targetDetails,
-		Audit:                audit,
+		Id:                        types.StringValue(resp.Id),
+		OrganizationId:            types.StringValue(organizationId),
+		ProjectId:                 types.StringValue(projectId),
+		ClusterId:                 types.StringValue(clusterId),
+		SourceBucket:              sourceBucket,
+		Target:                    newReplicationTarget(resp.Target, prior.Target),
+		Direction:                 types.StringValue(resp.Direction),
+		Priority:                  types.StringValue(resp.Priority),
+		NetworkUsageLimit:         types.Int64Value(resp.NetworkUsageLimit),
+		Mappings:                  mappings,
+		Filter:                    newReplicationFilter(resp.Filter, prior.Filter),
+		MobileSyncMode:            types.StringValue(mobileSyncMode),
+		ConflictLogging:           conflictLogging,
+		DcpFlowControlThrottle:    types.Int64PointerValue(resp.DcpFlowControlThrottle),
+		ComponentEventsChanLength: types.Int64PointerValue(resp.ComponentEventsChanLength),
+		ReverseReplicationId:      reverseReplicationId,
+		Status:                    types.StringValue(string(resp.Status)),
+		ChangesLeft:               types.Int64Value(resp.ChangesLeft),
+		Error:                     replicationError,
+		SourceDetails:             sourceDetails,
+		TargetDetails:             targetDetails,
+		Audit:                     audit,
 	}, nil
 }
 

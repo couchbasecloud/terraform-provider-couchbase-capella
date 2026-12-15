@@ -37,6 +37,12 @@ type CreateReplicationRequest struct {
 
 	// ConflictLogging needs Couchbase Server 8.0 or later and cross cluster versioning on both buckets.
 	ConflictLogging *ConflictLogging `json:"conflictLogging,omitempty"`
+
+	// DcpFlowControlThrottle (5 to 100) and ComponentEventsChanLength (1000 to 10000) lower the memory
+	// XDCR uses. Either one fails with 412 on a source older than Couchbase Server 8.5, or an older
+	// target of a twoWay replication, and with 422 when it is out of range.
+	DcpFlowControlThrottle    *int64 `json:"dcpFlowControlThrottle,omitempty"`
+	ComponentEventsChanLength *int64 `json:"componentEventsChanLength,omitempty"`
 }
 
 // CreateReplicationTarget identifies the target of a replication in a create request.
@@ -114,6 +120,11 @@ type UpdateReplicationRequest struct {
 
 	// ConflictLogging replaces the whole configuration. An empty object clears it.
 	ConflictLogging *ConflictLogging `json:"conflictLogging,omitempty"`
+
+	// DcpFlowControlThrottle and ComponentEventsChanLength keep their stored values when nil. Either one
+	// fails with 412 on a source older than Couchbase Server 8.5, or an older target of a twoWay replication.
+	DcpFlowControlThrottle    *int64 `json:"dcpFlowControlThrottle,omitempty"`
+	ComponentEventsChanLength *int64 `json:"componentEventsChanLength,omitempty"`
 }
 
 // ConflictLogging is the conflict logging configuration in a create or update request.
@@ -190,6 +201,11 @@ type GetReplicationResponse struct {
 	MobileSyncMode string `json:"mobileSyncMode"`
 
 	ConflictLogging *GetConflictLogging `json:"conflictLogging"`
+
+	// DcpFlowControlThrottle and ComponentEventsChanLength are nil when the source cluster is older than
+	// Couchbase Server 8.5, which does not return them.
+	DcpFlowControlThrottle    *int64 `json:"dcpFlowControlThrottle"`
+	ComponentEventsChanLength *int64 `json:"componentEventsChanLength"`
 
 	Audit ReplicationAuditData `json:"audit"`
 }

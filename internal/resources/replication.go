@@ -753,6 +753,10 @@ func createReplicationRequest(ctx context.Context, plan providerschema.Replicati
 		Mappings:          mappings,
 		Filter:            replicationFilterRequest(plan.Filter),
 		ConflictLogging:   conflictLoggingRequest(plan.ConflictLogging),
+		// A value that is not configured is unknown on create, so it is not sent, and a create works on a
+		// source older than Couchbase Server 8.5.
+		DcpFlowControlThrottle:    utils.Int64PointerIfKnown(plan.DcpFlowControlThrottle),
+		ComponentEventsChanLength: utils.Int64PointerIfKnown(plan.ComponentEventsChanLength),
 	}
 	if plan.MobileSyncMode.ValueString() == providerschema.ReplicationMobileSyncModeActive {
 		request.MobileSyncMode = plan.MobileSyncMode.ValueStringPointer()
@@ -795,6 +799,11 @@ func updateReplicationRequest(ctx context.Context, plan, state providerschema.Re
 		request.MobileSyncMode = utils.StringPointerIfKnown(plan.MobileSyncMode)
 	}
 
+	// An unchanged value is not sent: the API keeps the stored one, and refuses either setting on a
+	// source older than Couchbase Server 8.5.
+	request.DcpFlowControlThrottle = changedInt64(plan.DcpFlowControlThrottle, state.DcpFlowControlThrottle)
+	request.ComponentEventsChanLength = changedInt64(plan.ComponentEventsChanLength, state.ComponentEventsChanLength)
+
 	if !conflictLoggingEqual(plan.ConflictLogging, state.ConflictLogging) {
 		request.ConflictLogging = conflictLoggingRequest(plan.ConflictLogging)
 		if request.ConflictLogging == nil {
@@ -804,6 +813,15 @@ func updateReplicationRequest(ctx context.Context, plan, state providerschema.Re
 	}
 
 	return request, nil
+}
+
+// changedInt64 returns the plan value when it is known, not null and differs from the state value, and
+// nil otherwise.
+func changedInt64(plan, state types.Int64) *int64 {
+	if plan.IsNull() || plan.IsUnknown() || plan.Equal(state) {
+		return nil
+	}
+	return plan.ValueInt64Pointer()
 }
 
 // replicationMappingsRequest converts the mappings set to the API shape. A null set returns nil.

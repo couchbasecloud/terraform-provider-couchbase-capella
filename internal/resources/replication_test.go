@@ -11,9 +11,11 @@ import (
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/objectplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -21,6 +23,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/resources/custom_plan_modifiers"
 	providerschema "github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/schema"
 )
 
@@ -1469,5 +1472,170 @@ func TestUpdateReplicationRequest(t *testing.T) {
 			require.NoError(t, err)
 			assert.JSONEq(t, tt.want, string(body))
 		})
+	}
+}
+
+func TestReplicationSchemaMemoryThrottler(t *testing.T) {
+	replicationSchema := ReplicationSchema()
+
+	tests := []struct {
+		name           string
+		valid, invalid []int64
+	}{
+		{name: "dcp_flow_control_throttle", valid: []int64{5, 50, 100}, invalid: []int64{4, 101, 0}},
+		{name: "component_events_chan_length", valid: []int64{1000, 5000, 10000}, invalid: []int64{999, 10001, 0}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			attribute, ok := replicationSchema.Attributes[tt.name].(*schema.Int64Attribute)
+			require.True(t, ok, "%s is %T, want *schema.Int64Attribute", tt.name, replicationSchema.Attributes[tt.name])
+			assert.True(t, attribute.Optional && attribute.Computed, "it must be optional and computed")
+			assert.Nil(t, attribute.Default, "a value that is not configured comes from the API")
+
+			// A value that is not configured keeps the state value, null included: the API returns none on a
+			// source older than Couchbase Server 8.5.
+			require.Len(t, attribute.PlanModifiers, 1)
+			assert.Equal(t, custom_plan_modifiers.UseStateValueUnlessConfiguredInt64().Description(t.Context()),
+				attribute.PlanModifiers[0].Description(t.Context()))
+
+			validate := func(value int64) bool {
+				resp := &validator.Int64Response{}
+				for _, v := range attribute.Validators {
+					v.ValidateInt64(t.Context(), validator.Int64Request{ConfigValue: types.Int64Value(value)}, resp)
+				}
+				return !resp.Diagnostics.HasError()
+			}
+			for _, value := range tt.valid {
+				assert.True(t, validate(value), "%d must be accepted", value)
+			}
+			for _, value := range tt.invalid {
+				assert.False(t, validate(value), "%d must be rejected", value)
+			}
+		})
+	}
+}
+
+func TestCreateReplicationRequestMemoryThrottler(t *testing.T) {
+	tests := []struct {
+		name                 string
+		throttle, chanLength types.Int64
+		want                 string
+	}{
+		{name: "values that are not configured are unknown and not sent", throttle: types.Int64Unknown(), chanLength: types.Int64Unknown()},
+		{name: "configured values are sent", throttle: types.Int64Value(50), chanLength: types.Int64Value(5000),
+			want: `{"dcpFlowControlThrottle": 50, "componentEventsChanLength": 5000}`},
+		{name: "one configured value is sent alone", throttle: types.Int64Value(50), chanLength: types.Int64Unknown(),
+			want: `{"dcpFlowControlThrottle": 50}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan := testReplicationRequestModel(t)
+			plan.DcpFlowControlThrottle = tt.throttle
+			plan.ComponentEventsChanLength = tt.chanLength
+
+			got, err := createReplicationRequest(context.Background(), plan)
+			require.NoError(t, err)
+			body, err := json.Marshal(got)
+			require.NoError(t, err)
+			var fields map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(body, &fields))
+
+			sent := map[string]json.RawMessage{}
+			for _, key := range []string{"dcpFlowControlThrottle", "componentEventsChanLength"} {
+				if value, ok := fields[key]; ok {
+					sent[key] = value
+				}
+			}
+			if tt.want == "" {
+				assert.Empty(t, sent)
+				return
+			}
+			sentBody, err := json.Marshal(sent)
+			require.NoError(t, err)
+			assert.JSONEq(t, tt.want, string(sentBody))
+		})
+	}
+}
+
+func TestUpdateReplicationRequestMemoryThrottler(t *testing.T) {
+	tests := []struct {
+		name                           string
+		stateThrottle, stateChanLength types.Int64
+		planThrottle, planChanLength   types.Int64
+		want                           string
+	}{
+		{
+			name:          "values the API does not return stay null and are not sent",
+			stateThrottle: types.Int64Null(), stateChanLength: types.Int64Null(),
+			planThrottle: types.Int64Null(), planChanLength: types.Int64Null(),
+			want: `{"priority": "medium", "networkUsageLimit": 0}`,
+		},
+		{
+			name:          "unchanged values are not sent",
+			stateThrottle: types.Int64Value(50), stateChanLength: types.Int64Value(5000),
+			planThrottle: types.Int64Value(50), planChanLength: types.Int64Value(5000),
+			want: `{"priority": "medium", "networkUsageLimit": 0}`,
+		},
+		{
+			name:          "a changed value is sent alone",
+			stateThrottle: types.Int64Value(100), stateChanLength: types.Int64Value(10000),
+			planThrottle: types.Int64Value(50), planChanLength: types.Int64Value(10000),
+			want: `{"priority": "medium", "networkUsageLimit": 0, "dcpFlowControlThrottle": 50}`,
+		},
+		{
+			name:          "a value set where the state has none is sent",
+			stateThrottle: types.Int64Null(), stateChanLength: types.Int64Null(),
+			planThrottle: types.Int64Null(), planChanLength: types.Int64Value(5000),
+			want: `{"priority": "medium", "networkUsageLimit": 0, "componentEventsChanLength": 5000}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			state := testReplicationRequestModel(t)
+			state.DcpFlowControlThrottle, state.ComponentEventsChanLength = tt.stateThrottle, tt.stateChanLength
+			plan := testReplicationRequestModel(t)
+			plan.DcpFlowControlThrottle, plan.ComponentEventsChanLength = tt.planThrottle, tt.planChanLength
+
+			got, err := updateReplicationRequest(context.Background(), plan, state)
+			require.NoError(t, err)
+			body, err := json.Marshal(got)
+			require.NoError(t, err)
+			assert.JSONEq(t, tt.want, string(body))
+		})
+	}
+}
+
+// TestReplicationMemoryThrottlerPlanKeepsNullState covers a source older than Couchbase Server 8.5,
+// whose API returns neither value. With both null in state and not configured, the plan keeps them null,
+// so an update to another attribute does not show them as changing.
+func TestReplicationMemoryThrottlerPlanKeepsNullState(t *testing.T) {
+	ctx := context.Background()
+	stateModel := testReplicationStateModel(t)
+	stateModel.Status = types.StringValue("running")
+	stateModel.DcpFlowControlThrottle = types.Int64Null()
+	stateModel.ComponentEventsChanLength = types.Int64Null()
+	state := replicationStateFrom(t, ctx, stateModel)
+
+	for _, name := range []string{"dcp_flow_control_throttle", "component_events_chan_length"} {
+		attribute, ok := ReplicationSchema().Attributes[name].(*schema.Int64Attribute)
+		require.True(t, ok)
+
+		req := planmodifier.Int64Request{
+			Path:        path.Root(name),
+			State:       state,
+			StateValue:  types.Int64Null(),
+			ConfigValue: types.Int64Null(),
+			PlanValue:   types.Int64Unknown(),
+		}
+		resp := planmodifier.Int64Response{PlanValue: req.PlanValue}
+		for _, modifier := range attribute.PlanModifiers {
+			modifier.PlanModifyInt64(ctx, req, &resp)
+			req.PlanValue = resp.PlanValue
+		}
+		assertNoDiags(t, resp.Diagnostics)
+		assert.True(t, resp.PlanValue.IsNull(), "%s: got %s, want the null state value", name, resp.PlanValue)
 	}
 }

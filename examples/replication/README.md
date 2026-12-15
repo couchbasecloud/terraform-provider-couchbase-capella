@@ -37,6 +37,20 @@ About the settings:
   - A scope or collection with no entry uses the default `bucket` and `collection`.
 - Removing the `conflict_logging` block clears the configuration.
 
+# Memory throttler
+
+This example does not set `dcp_flow_control_throttle` or `component_events_chan_length`. They lower the memory a replication uses, at the cost of throughput:
+
+```hcl
+dcp_flow_control_throttle    = 50   # 5 to 100, Couchbase Server's default is 100
+component_events_chan_length = 5000 # 1000 to 10000, Couchbase Server's default is 10000
+```
+
+- They need Couchbase Server 8.5 or later on the source cluster, and on the target cluster of a `twoWay` replication. On an older cluster the API refuses the create or update with a 412 error.
+- Terraform rejects a value out of range at plan time.
+- A value that is not set keeps its current value, so removing one from the configuration does not reset it. Set it to the default to undo a change.
+- On a source cluster older than 8.5 the API returns neither value, so both are null in the state.
+
 # Example Walkthrough
 
 In this example, we are going to do the following.

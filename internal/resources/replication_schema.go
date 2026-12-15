@@ -12,6 +12,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 
+	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/resources/custom_plan_modifiers"
 	capellaschema "github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/schema"
 )
 
@@ -140,6 +141,20 @@ func ReplicationSchema() schema.Schema {
 		stringvalidator.OneOf(capellaschema.ReplicationMobileSyncModeOff, capellaschema.ReplicationMobileSyncModeActive))
 	capellaschema.AddAttr(attrs, "mobile_sync_mode", replicationBuilder, mobileSyncMode)
 	mobileSyncMode.MarkdownDescription = capellaschema.ReplicationMobileSyncModeDescription
+
+	// The API keeps a stored value that an update leaves out, and returns none on a source older than
+	// Couchbase Server 8.5, so a value that is not configured is the one in state, null included.
+	dcpFlowControlThrottle := int64Attribute(optional, computed)
+	dcpFlowControlThrottle.Validators = append(dcpFlowControlThrottle.Validators,
+		int64validator.Between(capellaschema.ReplicationDCPFlowControlThrottleMin, capellaschema.ReplicationDCPFlowControlThrottleMax))
+	dcpFlowControlThrottle.PlanModifiers = []planmodifier.Int64{custom_plan_modifiers.UseStateValueUnlessConfiguredInt64()}
+	capellaschema.AddAttr(attrs, "dcp_flow_control_throttle", replicationBuilder, dcpFlowControlThrottle)
+
+	componentEventsChanLength := int64Attribute(optional, computed)
+	componentEventsChanLength.Validators = append(componentEventsChanLength.Validators,
+		int64validator.Between(capellaschema.ReplicationComponentEventsChanLengthMin, capellaschema.ReplicationComponentEventsChanLengthMax))
+	componentEventsChanLength.PlanModifiers = []planmodifier.Int64{custom_plan_modifiers.UseStateValueUnlessConfiguredInt64()}
+	capellaschema.AddAttr(attrs, "component_events_chan_length", replicationBuilder, componentEventsChanLength)
 
 	conflictLogging := conflictLoggingAttribute()
 	capellaschema.AddAttr(attrs, "conflict_logging", replicationBuilder, conflictLogging)

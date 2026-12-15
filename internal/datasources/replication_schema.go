@@ -39,6 +39,9 @@ func ReplicationSchema() schema.Schema {
 	capellaschema.AddAttr(attrs, "mobile_sync_mode", replicationBuilder, mobileSyncMode)
 	mobileSyncMode.MarkdownDescription = capellaschema.ReplicationDataMobileSyncModeDescription
 
+	capellaschema.AddAttr(attrs, "dcp_flow_control_throttle", replicationBuilder, computedInt64())
+	capellaschema.AddAttr(attrs, "component_events_chan_length", replicationBuilder, computedInt64())
+
 	conflictLogging := computedConflictLoggingAttribute()
 	capellaschema.AddAttr(attrs, "conflict_logging", replicationBuilder, conflictLogging)
 	conflictLogging.MarkdownDescription = capellaschema.ReplicationDataConflictLoggingDescription
