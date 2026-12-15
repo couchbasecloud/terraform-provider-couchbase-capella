@@ -3,9 +3,11 @@ package resources
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/mapvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -44,7 +46,7 @@ Capella cannot remove a threshold or frequency override once it is set. Removing
 
 On destroy, Terraform clears the mutes and recipients it manages, so the level goes back to inheriting them. Thresholds and frequencies stay with the values Terraform last set, and ` + "`terraform destroy`" + ` warns which ones.
 
-Mute keys must be the alert identifier used in ` + "`configs`" + `, such as ` + "`cpu_usage_high`" + `, not a severity-specific name such as ` + "`CPUUsageHighWarning`" + `. A mute whose ` + "`muted_until`" + ` has passed stays at this level and in state until it is changed or removed; set a later ` + "`muted_until`" + ` before changing anything else on it.`
+Mute keys must be the alert identifier used in ` + "`configs`" + `, such as ` + "`cpu_usage_high`" + `, not a severity-specific name such as ` + "`CPUUsageHighWarning`" + `; ` + "`terraform plan`" + ` rejects any other name. A mute whose ` + "`muted_until`" + ` has passed stays at this level and in state until it is changed or removed; set a later ` + "`muted_until`" + ` before changing anything else on it.`
 
 // OrganizationAlertConfigurationSchema returns the schema for the organization alert configuration resource.
 func OrganizationAlertConfigurationSchema() schema.Schema {
@@ -107,6 +109,7 @@ func addAlertConfigurationSettingsAttrs(attrs map[string]schema.Attribute) {
 	mutedAlerts := &schema.MapNestedAttribute{
 		Optional:     true,
 		NestedObject: schema.NestedAttributeObject{Attributes: alertMuteSettingAttrs()},
+		Validators:   []validator.Map{mapvalidator.KeysAre(configurableAlertIdentifier{})},
 	}
 	mutedAlerts.MarkdownDescription = alertMutedAlertsDescription
 	capellaschema.AddAttr(attrs, "muted_alerts", alertConfigurationResourceBuilder, mutedAlerts)
@@ -155,6 +158,65 @@ func (v alertConfigurationSettingNotEmpty) ValidateObject(ctx context.Context, r
 		}
 	}
 	resp.Diagnostics.AddAttributeError(req.Path, "Empty Alert Configuration", "The alert sets no field, so there is nothing to configure: "+v.Description(ctx)+".")
+}
+
+// configurableAlertIdentifiers are the alerts a customer can mute. Capella stores a mute sent
+// under any other name it recognises under one of these, so state would not match the config
+// and the apply would fail with an inconsistent result (AV-156021). A new Capella alert needs
+// adding here before it can be muted.
+var configurableAlertIdentifiers = []string{
+	"cpu_usage_high",
+	"disk_usage_high",
+	"disk_iops_usage",
+	"cb_high_disk_throughput_usage",
+	"cb_high_disk_write_queue",
+	"indexer_low_resident_percentage",
+	"NumDivergingReplicaIndexes",
+	"CBHardOutOfMemoryErrors",
+	"DataEncryptionDEKGenerationFailures",
+	"DataEncryptionKeyRotationFailures",
+	"syncgateway_cpu_usage_high",
+	"syncgateway_mem_usage",
+	"SGWAccessErrorWarning",
+	"SGWDataSyncErrorWarning",
+	"SGWImportErrorWarning",
+}
+
+// alertAliases are names that Capella has been seen to store a mute under a different
+// identifier, so the error can name the one to use.
+var alertAliases = map[string]string{
+	"CPUUsageHighWarning": "cpu_usage_high",
+	"CBHighDiskUsage":     "disk_usage_high",
+}
+
+// configurableAlertIdentifier rejects a muted_alerts key that is not a configurable alert identifier.
+type configurableAlertIdentifier struct{}
+
+func (v configurableAlertIdentifier) Description(_ context.Context) string {
+	return "must be a configurable alert identifier: " + strings.Join(configurableAlertIdentifiers, ", ")
+}
+
+func (v configurableAlertIdentifier) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+
+func (v configurableAlertIdentifier) ValidateString(_ context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+
+	name := req.ConfigValue.ValueString()
+	if slices.Contains(configurableAlertIdentifiers, name) {
+		return
+	}
+
+	detail := fmt.Sprintf("%q is not a configurable alert identifier. ", name)
+	if identifier, ok := alertAliases[name]; ok {
+		detail += fmt.Sprintf("Capella stores a mute of %s under %s, so use %s.", name, identifier, identifier)
+	} else {
+		detail += "Use one of: " + strings.Join(configurableAlertIdentifiers, ", ") + "."
+	}
+	resp.Diagnostics.AddAttributeError(req.Path, "Invalid Alert Identifier", detail)
 }
 
 // recipientsUniqueIgnoringCase rejects addresses that differ only by case. Capella lowercases and

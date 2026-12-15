@@ -113,6 +113,10 @@ func alertApiRejected(level string) *regexp.Regexp {
 		`\s+alert\s+configuration,\s+unexpected\s+error:.*"httpStatusCode":\s*4\d\d`)
 }
 
+// alertNotConfigurable matches the plan-time error for a muted_alerts key that is not a
+// configurable alert identifier.
+var alertNotConfigurable = regexp.MustCompile(`not\s+a\s+configurable\s+alert\s+identifier`)
+
 // alertRangeError matches Capella's guard-rail message, for example:
 // threshold 75 for "cpu_usage_high (warning)" is out of allowed range [80, 89].
 func alertRangeError(value int, alert, severity string, minimum, maximum int) *regexp.Regexp {
@@ -243,25 +247,6 @@ func runAlertConfigurationE2ESubtests(t *testing.T, clusterLevel, projectLevel, 
 		})
 	})
 
-	// DIS-06: an alert that is not configurable (support only) must be refused. Plan run #35
-	// found the customer API accepting a disable of CNGAuthenticationCheck at cluster scope.
-	t.Run("Support Only Alert Rejected", func(t *testing.T) {
-		t.Skip("DIS-06: Capella accepts a mute of the support-only CNGAuthenticationCheck (E2E plan run #35); unskip once it is refused")
-		restoreAlertConfigurationAfterTest(t, clusterLevel)
-		resource.Test(t, resource.TestCase{
-			ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
-			Steps: []resource.TestStep{{
-				Config: testAccClusterAlertConfigurationConfig(randomStringWithPrefix("tf_acc_alert_support_only_"), `
-  muted_alerts = {
-    CNGAuthenticationCheck = {
-      action = "mute"
-    }
-  }`),
-				ExpectError: alertApiRejected("cluster"),
-			}},
-		})
-	})
-
 	t.Run("RBAC", func(t *testing.T) {
 		restoreAlertConfigurationAfterTest(t, clusterLevel)
 		restoreAlertConfigurationAfterTest(t, projectLevel)
@@ -336,7 +321,8 @@ func alertConfigurationApiValidationSteps(clusterLevel, projectLevel, orgLevel s
 		{Config: thresholds("DataEncryptionDEKGenerationFailures", "threshold", 1), ExpectError: rejected},
 		// DIS-06: kinds that Alert Configuration does not offer, in configs and in mutes.
 		{Config: thresholds("not_a_capella_alert", "frequency_hours", 3), ExpectError: rejected},
-		{Config: mute("not_a_capella_alert", "", future), ExpectError: rejected},
+		// A mute of an unknown kind is refused at plan time, before it reaches Capella (AV-156021).
+		{Config: mute("not_a_capella_alert", "", future), ExpectError: alertNotConfigurable},
 		// MUT-21, MUT-22: until in the past, until before from, and from equal to until.
 		{Config: mute("cpu_usage_high", "", past), ExpectError: rejected},
 		{Config: mute("cpu_usage_high", alertMuteTime(48*time.Hour), future), ExpectError: rejected},
@@ -1440,6 +1426,49 @@ func TestAccAlertConfigurationPlanTimeValidation(t *testing.T) {
 			{Config: alerts(`  cluster_ids = ["not-a-uuid"]`), ExpectError: regexp.MustCompile(`must\s+be\s+a\s+valid\s+UUID`)},
 			{Config: alerts(`  project_ids = ["not-a-uuid"]`), ExpectError: regexp.MustCompile(`must\s+be\s+a\s+valid\s+UUID`)},
 			{Config: alerts(`  from = "yesterday"`), ExpectError: regexp.MustCompile(`Invalid\s+RFC3339\s+String\s+Value`)},
+		},
+	})
+}
+
+// TestAccAlertConfiguration_AV_156021 checks that a muted_alerts key that is not a configurable
+// alert identifier is refused at plan time. Capella stores a mute sent under an alias under the
+// identifier (CPUUsageHighWarning as cpu_usage_high), so the apply used to fail with "Provider
+// produced inconsistent result" and every later apply failed the same way. Capella also accepts
+// a mute of the support-only CNGAuthenticationCheck (DIS-06), which the check now refuses too.
+func TestAccAlertConfiguration_AV_156021(t *testing.T) {
+	resourceName := randomStringWithPrefix("tf_acc_alert_av_156021_")
+	mute := func(level, name string) string {
+		ids := fmt.Sprintf("  organization_id = %q\n", globalOrgId)
+		if level != "organization" {
+			ids += fmt.Sprintf("  project_id      = %q\n", globalProjectId)
+		}
+		if level == "cluster" {
+			ids += fmt.Sprintf("  cluster_id      = %q\n", globalClusterId)
+		}
+		return fmt.Sprintf("%s\nresource \"couchbase-capella_%s_alert_configuration\" %q {\n%s  muted_alerts = {\n    %s = { action = \"mute\" }\n  }\n}\n",
+			globalProviderBlock, level, resourceName, ids, name)
+	}
+	var every []string
+	for _, name := range alertCatalog {
+		every = append(every, fmt.Sprintf("    %s = { action = \"mute\" }", name))
+	}
+
+	resource.ParallelTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		Steps: []resource.TestStep{
+			// A known alias names the identifier to use, at every level.
+			{Config: mute("cluster", "CPUUsageHighWarning"), ExpectError: regexp.MustCompile(`(?s)not\s+a\s+configurable\s+alert\s+identifier.*use\s+cpu_usage_high`)},
+			{Config: mute("project", "CPUUsageHighWarning"), ExpectError: regexp.MustCompile(`(?s)not\s+a\s+configurable\s+alert\s+identifier.*use\s+cpu_usage_high`)},
+			{Config: mute("organization", "CBHighDiskUsage"), ExpectError: regexp.MustCompile(`(?s)not\s+a\s+configurable\s+alert\s+identifier.*use\s+disk_usage_high`)},
+			// Other names, including another spelling of an identifier, list the identifiers.
+			{Config: mute("cluster", "CNGAuthenticationCheck"), ExpectError: regexp.MustCompile(`(?s)not\s+a\s+configurable\s+alert\s+identifier.*Use\s+one\s+of:\s+cpu_usage_high,`)},
+			{Config: mute("cluster", "cbhardoutofmemoryerrors"), ExpectError: alertNotConfigurable},
+			// Every configurable identifier passes the check. Nothing is applied.
+			{
+				Config:             testAccClusterAlertConfigurationConfig(resourceName, "  muted_alerts = {\n"+strings.Join(every, "\n")+"\n  }"),
+				PlanOnly:           true,
+				ExpectNonEmptyPlan: true,
+			},
 		},
 	})
 }
