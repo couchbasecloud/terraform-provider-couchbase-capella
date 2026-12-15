@@ -33,8 +33,9 @@ func TestAccAppServiceSelfServiceUpgradeInvalidInputs(t *testing.T) {
 	now := started.Truncate(time.Minute)
 	// The summary alone is emitted for every create failure, so each case also requires a 4xx
 	// rejection whose message names the field at fault. The provider's own detail text names neither.
+	// api.Error.CompleteError marshals message before code and httpStatusCode.
 	rejected := func(keyword string) *regexp.Regexp {
-		return regexp.MustCompile(`(?s)Error creating App Service self-service upgrade.*"httpStatusCode":4(00|04|22).*(?i:` + keyword + `)`)
+		return regexp.MustCompile(`(?s)Error creating App Service self-service upgrade.*"message":"[^"]*(?i:` + keyword + `)[^"]*","code":\d+,"httpStatusCode":4(00|04|22)`)
 	}
 	versionRejected, queueAtRejected := rejected("version"), rejected("queue")
 	steps := []resource.TestStep{

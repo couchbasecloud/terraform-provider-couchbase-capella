@@ -60,7 +60,9 @@ func TestAccAppServiceMaintenanceScheduleInvalidQueueAt(t *testing.T) {
 	resourceReference := "couchbase-capella_app_service_maintenance_schedule." + resourceName
 	past := time.Now().UTC().Add(-time.Hour).Truncate(time.Minute).Format(time.RFC3339)
 	afterRescheduleBy := maintenance.RescheduleBy.UTC().Add(time.Hour).Truncate(time.Minute).Format(time.RFC3339)
-	rescheduleError := regexp.MustCompile("Error rescheduling App Service maintenance")
+	// The summary alone is emitted for any failure, a 403 or 500 included, which leaves the queue time
+	// unchanged too; so each rejection must be a validation status from the API.
+	rescheduleError := regexp.MustCompile(`(?s)Error rescheduling App Service maintenance.*"httpStatusCode":4(00|09|22)`)
 
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
@@ -387,6 +389,10 @@ func sameInstant(maintenanceId, name, got string, want *time.Time) error {
 		return nil
 	}
 	parsed, err := time.Parse(time.RFC3339, got)
+	if err != nil {
+		// Audit timestamps are stored in time.Time.String() form, see NewCouchbaseAuditData.
+		parsed, err = time.Parse("2006-01-02 15:04:05.999999999 -0700 MST", got)
+	}
 	if err != nil || !parsed.Equal(*want) {
 		return fmt.Errorf("maintenance %s: %s is %q, the API has %s", maintenanceId, name, got, want.Format(time.RFC3339))
 	}
