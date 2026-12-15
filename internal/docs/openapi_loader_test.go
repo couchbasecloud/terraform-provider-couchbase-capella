@@ -420,6 +420,16 @@ func TestCleanDescription(t *testing.T) {
 			expected: "Description: item 1 item 2 item 3",
 		},
 		{
+			name:     "keeps bold text at the start of a line",
+			input:    "First paragraph.\n\n**Warning:** second paragraph.",
+			expected: "First paragraph. **Warning:** second paragraph.",
+		},
+		{
+			name:     "keeps a leading character that is not followed by a space",
+			input:    "-1 means unlimited",
+			expected: "-1 means unlimited",
+		},
+		{
 			name:     "handles plain text",
 			input:    "Just a plain description",
 			expected: "Just a plain description",

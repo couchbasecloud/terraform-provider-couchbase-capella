@@ -115,6 +115,12 @@ func ReplicationSchema() schema.Schema {
 	regEx.Validators = append(regEx.Validators, stringvalidator.RegexMatches(nonBlankPattern, "must not be only spaces"))
 	capellaschema.AddAttr(expressionAttrs, "reg_ex", replicationBuilder, regEx)
 	capellaschema.AddAttr(expressionAttrs, "skip_restream", replicationBuilder, boolDefaultAttribute(false, optional, computed))
+	applyToDeletions := boolDefaultAttribute(false, optional, computed)
+	capellaschema.AddAttr(expressionAttrs, "apply_to_deletions", replicationBuilder, applyToDeletions)
+	applyToDeletions.MarkdownDescription = capellaschema.ReplicationApplyToDeletionsDescription
+	applyToExpirations := boolDefaultAttribute(false, optional, computed)
+	capellaschema.AddAttr(expressionAttrs, "apply_to_expirations", replicationBuilder, applyToExpirations)
+	applyToExpirations.MarkdownDescription = capellaschema.ReplicationApplyToExpirationsDescription
 
 	filterAttrs := make(map[string]schema.Attribute)
 	documentExcludeOptions := &schema.SingleNestedAttribute{
@@ -141,6 +147,10 @@ func ReplicationSchema() schema.Schema {
 		stringvalidator.OneOf(capellaschema.ReplicationMobileSyncModeOff, capellaschema.ReplicationMobileSyncModeActive))
 	capellaschema.AddAttr(attrs, "mobile_sync_mode", replicationBuilder, mobileSyncMode)
 	mobileSyncMode.MarkdownDescription = capellaschema.ReplicationMobileSyncModeDescription
+
+	forwardLocalOnly := boolDefaultAttribute(false, optional, computed)
+	capellaschema.AddAttr(attrs, "forward_local_only", replicationBuilder, forwardLocalOnly)
+	forwardLocalOnly.MarkdownDescription = capellaschema.ReplicationForwardLocalOnlyDescription
 
 	// The API keeps a stored value that an update leaves out, and returns none on a source older than
 	// Couchbase Server 8.5, so a value that is not configured is the one in state, null included.
@@ -213,6 +223,17 @@ func conflictLoggingAttribute() *schema.SingleNestedAttribute {
 	}
 	capellaschema.AddAttr(conflictLoggingAttrs, "logging_rules", replicationBuilder, loggingRules)
 	loggingRules.MarkdownDescription = capellaschema.ReplicationLoggingRulesDescription
+
+	// The API keeps the stored pause values when a request leaves them out, so a value that is not
+	// configured is the one in state, null included: a cluster without the setting returns no values.
+	pauseThreshold := int64Attribute(optional, computed)
+	pauseThreshold.PlanModifiers = []planmodifier.Int64{custom_plan_modifiers.UseStateValueUnlessConfiguredInt64()}
+	capellaschema.AddAttr(conflictLoggingAttrs, "pause_threshold", replicationBuilder, pauseThreshold)
+	pauseThreshold.MarkdownDescription = capellaschema.ReplicationPauseThresholdDescription
+	monitorDuration := int64Attribute(optional, computed)
+	monitorDuration.PlanModifiers = []planmodifier.Int64{custom_plan_modifiers.UseStateValueUnlessConfiguredInt64()}
+	capellaschema.AddAttr(conflictLoggingAttrs, "monitor_duration_in_seconds", replicationBuilder, monitorDuration)
+	monitorDuration.MarkdownDescription = capellaschema.ReplicationMonitorDurationDescription
 
 	return &schema.SingleNestedAttribute{
 		Optional:   true,

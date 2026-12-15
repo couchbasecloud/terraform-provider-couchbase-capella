@@ -17,6 +17,7 @@ resource "couchbase-capella_replication" "new_replication" {
   direction           = var.replication.direction
   priority            = var.replication.priority
   network_usage_limit = var.replication.network_usage_limit
+  forward_local_only  = var.replication.forward_local_only
 
   mappings = [
     {

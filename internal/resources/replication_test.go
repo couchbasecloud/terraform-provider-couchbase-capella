@@ -241,8 +241,10 @@ func testReplicationPlanModel(t *testing.T) providerschema.Replication {
 				TTL: types.BoolValue(false), Binary: types.BoolValue(false),
 			},
 			Expressions: &providerschema.ReplicationFilterExpressions{
-				RegEx:        types.StringValue("^a"),
-				SkipRestream: types.BoolValue(true),
+				RegEx:              types.StringValue("^a"),
+				SkipRestream:       types.BoolValue(true),
+				ApplyToDeletions:   types.BoolValue(false),
+				ApplyToExpirations: types.BoolValue(false),
 			},
 		},
 		ReverseReplicationId: types.StringUnknown(),
@@ -353,6 +355,41 @@ func TestReplicationCreate(t *testing.T) {
 		assert.Equal(t, testReplicationID, got.Id.ValueString())
 		assert.Equal(t, testReverseReplicationID, got.ReverseReplicationId.ValueString())
 		assert.True(t, got.Status.IsNull())
+	})
+
+	t.Run("a failed refresh after create saves unknown pause values as null and keeps configured ones", func(t *testing.T) {
+		for name, tt := range map[string]struct {
+			threshold, duration         types.Int64
+			wantThreshold, wantDuration types.Int64
+		}{
+			"not configured": {types.Int64Unknown(), types.Int64Unknown(), types.Int64Null(), types.Int64Null()},
+			"configured":     {types.Int64Value(1000), types.Int64Value(60), types.Int64Value(1000), types.Int64Value(60)},
+		} {
+			t.Run(name, func(t *testing.T) {
+				backend := newReplicationBackend(t)
+				backend.getStatuses = []int{http.StatusUnprocessableEntity}
+				r := &Replication{Data: newTestProviderData(t, backend.handler)}
+
+				planModel := testReplicationPlanModel(t)
+				planModel.ConflictLogging = testConflictLoggingWithPause(tt.threshold, tt.duration)
+				plan := tfsdk.Plan{Schema: ReplicationSchema()}
+				assertNoDiags(t, plan.Set(ctx, planModel))
+
+				resp := resource.CreateResponse{State: emptyReplicationState(ctx)}
+				r.Create(ctx, resource.CreateRequest{Plan: plan}, &resp)
+
+				require.False(t, resp.Diagnostics.HasError(), "unexpected error: %v", resp.Diagnostics.Errors())
+				require.Equal(t, 1, resp.Diagnostics.WarningsCount())
+				assert.True(t, resp.State.Raw.IsFullyKnown(), "Terraform cannot save a state with unknown values")
+
+				var got providerschema.Replication
+				assertNoDiags(t, resp.State.Get(ctx, &got))
+				require.NotNil(t, got.ConflictLogging)
+				assert.Equal(t, tt.wantThreshold, got.ConflictLogging.PauseThreshold)
+				assert.Equal(t, tt.wantDuration, got.ConflictLogging.MonitorDurationInSeconds)
+				assert.True(t, planModel.ConflictLogging.PauseThreshold.Equal(tt.threshold), "the plan is not changed")
+			})
+		}
 	})
 
 	t.Run("a failed job is an error and saves no state", func(t *testing.T) {
@@ -471,6 +508,74 @@ func TestReplicationSchemaKeepsUnchangedComputedObjects(t *testing.T) {
 			t.Fatalf("%s is %T", name, attribute)
 		}
 	}
+}
+
+// TestReplicationSchemaKeepsUnconfiguredPauseValues checks that a pause value that is not configured
+// keeps its state value, because the API keeps the stored value when a request leaves it out.
+func TestReplicationSchemaKeepsUnconfiguredPauseValues(t *testing.T) {
+	conflictLogging, ok := ReplicationSchema().Attributes["conflict_logging"].(*schema.SingleNestedAttribute)
+	require.True(t, ok)
+
+	for _, name := range []string{"pause_threshold", "monitor_duration_in_seconds"} {
+		attribute, ok := conflictLogging.Attributes[name].(*schema.Int64Attribute)
+		require.True(t, ok, "%s is %T, want *schema.Int64Attribute", name, conflictLogging.Attributes[name])
+		assert.True(t, attribute.Optional && attribute.Computed, "%s must be optional and computed", name)
+		require.Len(t, attribute.PlanModifiers, 1)
+		assert.Equal(t, custom_plan_modifiers.UseStateValueUnlessConfiguredInt64().Description(t.Context()),
+			attribute.PlanModifiers[0].Description(t.Context()))
+	}
+}
+
+// TestReplicationUpdateKeepsNullPauseValues covers a replication whose API returns no pause values, so
+// they are null in state. When only priority changes, the plan keeps them null and the update request
+// does not send conflict logging again.
+func TestReplicationUpdateKeepsNullPauseValues(t *testing.T) {
+	ctx := context.Background()
+
+	stateModel := testReplicationRequestModel(t)
+	stateModel.OrganizationId = types.StringValue(testOrgID)
+	stateModel.ProjectId = types.StringValue(testProjectID)
+	stateModel.ClusterId = types.StringValue(testClusterID)
+	stateModel.Id = types.StringValue(testReplicationID)
+	stateModel.SourceDetails = types.ObjectNull(providerschema.ReplicationSourceDetailsAttributeTypes())
+	stateModel.TargetDetails = types.ObjectNull(providerschema.ReplicationTargetDetailsAttributeTypes())
+	stateModel.Audit = types.ObjectNull(providerschema.ReplicationAudit{}.AttributeTypes())
+	stateModel.ConflictLogging = testConflictLoggingWithPause(types.Int64Null(), types.Int64Null())
+	state := replicationStateFrom(t, ctx, stateModel)
+
+	conflictLogging, ok := ReplicationSchema().Attributes["conflict_logging"].(*schema.SingleNestedAttribute)
+	require.True(t, ok)
+
+	for _, name := range []string{"pause_threshold", "monitor_duration_in_seconds"} {
+		attribute, ok := conflictLogging.Attributes[name].(*schema.Int64Attribute)
+		require.True(t, ok)
+
+		// What the framework passes for an unconfigured Optional and Computed value in an update plan.
+		req := planmodifier.Int64Request{
+			Path:        path.Root("conflict_logging").AtName(name),
+			State:       state,
+			StateValue:  types.Int64Null(),
+			ConfigValue: types.Int64Null(),
+			PlanValue:   types.Int64Unknown(),
+		}
+		resp := planmodifier.Int64Response{PlanValue: req.PlanValue}
+		for _, modifier := range attribute.PlanModifiers {
+			modifier.PlanModifyInt64(ctx, req, &resp)
+			req.PlanValue = resp.PlanValue
+		}
+		assertNoDiags(t, resp.Diagnostics)
+		assert.True(t, resp.PlanValue.IsNull(), "%s: got %s, want the null state value", name, resp.PlanValue)
+	}
+
+	plan := stateModel
+	plan.Priority = types.StringValue("low")
+	plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Null(), types.Int64Null())
+
+	got, err := updateReplicationRequest(ctx, plan, stateModel)
+	require.NoError(t, err)
+	body, err := json.Marshal(got)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"priority": "low", "networkUsageLimit": 0}`, string(body))
 }
 
 func TestReplicationSchemaRegExRejectsBlank(t *testing.T) {
@@ -853,6 +958,164 @@ func TestReplicationValidateConfig(t *testing.T) {
 	}
 }
 
+func TestReplicationValidateConfigForwardLocalOnly(t *testing.T) {
+	ctx := context.Background()
+
+	tests := []struct {
+		name             string
+		forwardLocalOnly types.Bool
+		mobileSyncMode   types.String
+		wantErr          bool
+	}{
+		{name: "true with mobile sync mode left out is valid", forwardLocalOnly: types.BoolValue(true), mobileSyncMode: types.StringNull()},
+		{name: "true with mobile sync mode off is valid", forwardLocalOnly: types.BoolValue(true),
+			mobileSyncMode: types.StringValue(providerschema.ReplicationMobileSyncModeOff)},
+		{name: "false with mobile sync mode active is valid", forwardLocalOnly: types.BoolValue(false),
+			mobileSyncMode: types.StringValue(providerschema.ReplicationMobileSyncModeActive)},
+		{name: "true with mobile sync mode active is rejected", forwardLocalOnly: types.BoolValue(true),
+			mobileSyncMode: types.StringValue(providerschema.ReplicationMobileSyncModeActive), wantErr: true},
+		{name: "unknown forward local only is checked later", forwardLocalOnly: types.BoolUnknown(),
+			mobileSyncMode: types.StringValue(providerschema.ReplicationMobileSyncModeActive)},
+		{name: "unknown mobile sync mode is checked later", forwardLocalOnly: types.BoolValue(true), mobileSyncMode: types.StringUnknown()},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			model := emptyReplicationModel()
+			model.OrganizationId = types.StringValue(testOrgID)
+			model.ProjectId = types.StringValue(testProjectID)
+			model.ClusterId = types.StringValue(testClusterID)
+			model.SourceBucket = types.StringValue("c291cmNl")
+			model.Target = &providerschema.ReplicationTarget{
+				Cluster: types.StringValue("cluster-2"), Bucket: types.StringValue("dGVzdA=="), Type: types.StringNull(),
+			}
+			model.ForwardLocalOnly = tt.forwardLocalOnly
+			model.MobileSyncMode = tt.mobileSyncMode
+
+			raw := replicationStateFrom(t, ctx, model).Raw
+			req := resource.ValidateConfigRequest{Config: tfsdk.Config{Schema: ReplicationSchema(), Raw: raw}}
+			resp := resource.ValidateConfigResponse{}
+
+			(&Replication{}).ValidateConfig(ctx, req, &resp)
+
+			if !tt.wantErr {
+				assertNoDiags(t, resp.Diagnostics)
+				return
+			}
+			require.Len(t, resp.Diagnostics.Errors(), 1)
+			assert.Contains(t, resp.Diagnostics.Errors()[0].Detail(), `forward_local_only = true cannot be used with mobile_sync_mode = "active"`)
+		})
+	}
+}
+
+func TestReplicationValidateConfigKeyFilter(t *testing.T) {
+	ctx := context.Background()
+
+	tests := []struct {
+		name    string
+		filter  func() *providerschema.ReplicationFilter
+		wantErr []string
+	}{
+		{name: "both flags with their exclude options are valid", filter: func() *providerschema.ReplicationFilter {
+			return testKeyFilter(true, true, true, true)
+		}},
+		{name: "flags left false need no exclude options", filter: func() *providerschema.ReplicationFilter {
+			return testKeyFilter(false, false, false, false)
+		}},
+		{name: "apply_to_deletions without deletion is rejected", filter: func() *providerschema.ReplicationFilter {
+			return testKeyFilter(false, true, true, false)
+		}, wantErr: []string{"apply_to_deletions = true needs filter.document_exclude_options.deletion = true"}},
+		{name: "apply_to_expirations without expiration is rejected", filter: func() *providerschema.ReplicationFilter {
+			return testKeyFilter(true, false, false, true)
+		}, wantErr: []string{"apply_to_expirations = true needs filter.document_exclude_options.expiration = true"}},
+		{name: "both flags without document_exclude_options give two errors", filter: func() *providerschema.ReplicationFilter {
+			filter := testKeyFilter(false, false, true, true)
+			filter.DocumentExcludeOptions = nil
+			return filter
+		}, wantErr: []string{
+			"apply_to_deletions = true needs filter.document_exclude_options.deletion = true",
+			"apply_to_expirations = true needs filter.document_exclude_options.expiration = true",
+		}},
+		{name: "an unknown exclude option is checked later", filter: func() *providerschema.ReplicationFilter {
+			filter := testKeyFilter(false, false, true, true)
+			filter.DocumentExcludeOptions.Deletion = types.BoolUnknown()
+			filter.DocumentExcludeOptions.Expiration = types.BoolUnknown()
+			return filter
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			model := emptyReplicationModel()
+			model.OrganizationId = types.StringValue(testOrgID)
+			model.ProjectId = types.StringValue(testProjectID)
+			model.ClusterId = types.StringValue(testClusterID)
+			model.SourceBucket = types.StringValue("c291cmNl")
+			model.Target = &providerschema.ReplicationTarget{
+				Cluster: types.StringValue("cluster-2"), Bucket: types.StringValue("dGVzdA=="), Type: types.StringNull(),
+			}
+			model.Filter = tt.filter()
+
+			raw := replicationStateFrom(t, ctx, model).Raw
+			req := resource.ValidateConfigRequest{Config: tfsdk.Config{Schema: ReplicationSchema(), Raw: raw}}
+			resp := resource.ValidateConfigResponse{}
+
+			(&Replication{}).ValidateConfig(ctx, req, &resp)
+
+			if len(tt.wantErr) == 0 {
+				assertNoDiags(t, resp.Diagnostics)
+				return
+			}
+			require.Len(t, resp.Diagnostics.Errors(), len(tt.wantErr))
+			for i, want := range tt.wantErr {
+				assert.Contains(t, resp.Diagnostics.Errors()[i].Detail(), want)
+			}
+		})
+	}
+}
+
+// TestReplicationValidateConfigKeyFilterUnknownParts checks that a filter part that is not known yet,
+// for example a module output, is checked later instead of failing the plan with a conversion error.
+func TestReplicationValidateConfigKeyFilterUnknownParts(t *testing.T) {
+	ctx := context.Background()
+	filterPath := tftypes.NewAttributePath().WithAttributeName("filter")
+
+	for name, unknownPath := range map[string]*tftypes.AttributePath{
+		"unknown expressions":              filterPath.WithAttributeName("expressions"),
+		"unknown document_exclude_options": filterPath.WithAttributeName("document_exclude_options"),
+		"unknown filter":                   filterPath,
+	} {
+		t.Run(name, func(t *testing.T) {
+			model := emptyReplicationModel()
+			model.OrganizationId = types.StringValue(testOrgID)
+			model.ProjectId = types.StringValue(testProjectID)
+			model.ClusterId = types.StringValue(testClusterID)
+			model.SourceBucket = types.StringValue("c291cmNl")
+			model.Target = &providerschema.ReplicationTarget{
+				Cluster: types.StringValue("cluster-2"), Bucket: types.StringValue("dGVzdA=="), Type: types.StringNull(),
+			}
+			// With known values this filter is invalid, so a missing check would show up as an error.
+			model.Filter = testKeyFilter(false, false, true, true)
+
+			raw, err := tftypes.Transform(replicationStateFrom(t, ctx, model).Raw,
+				func(p *tftypes.AttributePath, v tftypes.Value) (tftypes.Value, error) {
+					if p.Equal(unknownPath) {
+						return tftypes.NewValue(v.Type(), tftypes.UnknownValue), nil
+					}
+					return v, nil
+				})
+			require.NoError(t, err)
+
+			req := resource.ValidateConfigRequest{Config: tfsdk.Config{Schema: ReplicationSchema(), Raw: raw}}
+			resp := resource.ValidateConfigResponse{}
+
+			(&Replication{}).ValidateConfig(ctx, req, &resp)
+
+			assertNoDiags(t, resp.Diagnostics)
+		})
+	}
+}
+
 func TestReplicationValidateConfigConflictLogging(t *testing.T) {
 	ctx := context.Background()
 	ruleType := types.ObjectType{AttrTypes: providerschema.ReplicationLoggingRule{}.AttributeTypes()}
@@ -881,6 +1144,48 @@ func TestReplicationValidateConfigConflictLogging(t *testing.T) {
 		{
 			name:            "all four rule states are valid",
 			conflictLogging: testConflictLogging(),
+		},
+		{
+			name:            "pause values both above 0 are valid",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(60)),
+		},
+		{
+			name:            "pause values both 0 are valid",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(0), types.Int64Value(0)),
+		},
+		{
+			name:            "a pause threshold above 0 with a monitor duration of 0 is rejected",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(0)),
+			wantErr:         "must both be 0, or both be greater than 0",
+		},
+		{
+			name:            "a monitor duration above 0 with a pause threshold of 0 is rejected",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(0), types.Int64Value(60)),
+			wantErr:         "must both be 0, or both be greater than 0",
+		},
+		{
+			name:            "a negative pause threshold with a monitor duration of 0 is rejected",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(-1), types.Int64Value(0)),
+			wantErr:         "must both be 0, or both be greater than 0",
+		},
+		{
+			name:            "two negative pause values are rejected",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(-1), types.Int64Value(-1)),
+			wantErr:         "must both be 0, or both be greater than 0",
+		},
+		{
+			name:            "a negative monitor duration with a pause threshold above 0 is rejected",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(-60)),
+			wantErr:         "must both be 0, or both be greater than 0",
+		},
+		{
+			name:            "a pause threshold without a monitor duration is rejected",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(0), types.Int64Null()),
+			wantErr:         "Set conflict_logging.pause_threshold and conflict_logging.monitor_duration_in_seconds together, or neither.",
+		},
+		{
+			name:            "unknown pause values are checked later",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Unknown()),
 		},
 		{
 			name:            "disabled with an empty bucket and collection is valid",
@@ -1232,8 +1537,32 @@ const testConflictLoggingJSON = `{
 	}
 }`
 
+// testConflictLoggingJSONWithPause is testConflictLoggingJSON with the pause values.
+func testConflictLoggingJSONWithPause(threshold, duration int) string {
+	return fmt.Sprintf(`{
+	"disabled": false,
+	"bucket": "bG9ncw==",
+	"collection": "logs.default",
+	"loggingRules": {
+		"inventory": {"bucket": "bG9ncw==", "collection": "logs.inv"},
+		"sales": {},
+		"agents.partners": null
+	},
+	"pauseThreshold": %d,
+	"monitorDurationInSeconds": %d
+}`, threshold, duration)
+}
+
 // testConflictLogging has a rule of each kind: a custom target, {} (log to the default) and null (do
 // not log). A namespace with no rule, the fourth state, is not in the map.
+// testConflictLoggingWithPause is testConflictLogging with the given pause values.
+func testConflictLoggingWithPause(threshold, duration types.Int64) *providerschema.ReplicationConflictLogging {
+	conflictLogging := testConflictLogging()
+	conflictLogging.PauseThreshold = threshold
+	conflictLogging.MonitorDurationInSeconds = duration
+	return conflictLogging
+}
+
 func testConflictLogging() *providerschema.ReplicationConflictLogging {
 	ruleType := types.ObjectType{AttrTypes: providerschema.ReplicationLoggingRule{}.AttributeTypes()}
 	return &providerschema.ReplicationConflictLogging{
@@ -1255,6 +1584,25 @@ func testConflictLogging() *providerschema.ReplicationConflictLogging {
 }
 
 // testReplicationRequestModel is a plan with one mapping and a filter, for the request builders.
+// testKeyFilter is a filter with a key expression, the deletion and expiration exclude options,
+// and the two key filter flags.
+func testKeyFilter(deletion, expiration, applyToDeletions, applyToExpirations bool) *providerschema.ReplicationFilter {
+	return &providerschema.ReplicationFilter{
+		DocumentExcludeOptions: &providerschema.ReplicationDocumentExcludeOptions{
+			Deletion:   types.BoolValue(deletion),
+			Expiration: types.BoolValue(expiration),
+			TTL:        types.BoolValue(false),
+			Binary:     types.BoolValue(false),
+		},
+		Expressions: &providerschema.ReplicationFilterExpressions{
+			RegEx:              types.StringValue("^k"),
+			SkipRestream:       types.BoolValue(false),
+			ApplyToDeletions:   types.BoolValue(applyToDeletions),
+			ApplyToExpirations: types.BoolValue(applyToExpirations),
+		},
+	}
+}
+
 func testReplicationRequestModel(t *testing.T) providerschema.Replication {
 	t.Helper()
 	return providerschema.Replication{
@@ -1268,12 +1616,15 @@ func testReplicationRequestModel(t *testing.T) providerschema.Replication {
 		Priority:          types.StringValue("medium"),
 		NetworkUsageLimit: types.Int64Value(0),
 		MobileSyncMode:    types.StringValue(providerschema.ReplicationMobileSyncModeOff),
+		ForwardLocalOnly:  types.BoolValue(false),
 		Mappings:          testScopeMappingsSet(t, "sales", "orders"),
 		Filter: &providerschema.ReplicationFilter{
 			DocumentExcludeOptions: allFalseDocumentExcludeOptions(),
 			Expressions: &providerschema.ReplicationFilterExpressions{
-				RegEx:        types.StringValue("^a"),
-				SkipRestream: types.BoolValue(false),
+				RegEx:              types.StringValue("^a"),
+				SkipRestream:       types.BoolValue(false),
+				ApplyToDeletions:   types.BoolValue(false),
+				ApplyToExpirations: types.BoolValue(false),
 			},
 		},
 	}
@@ -1323,6 +1674,32 @@ func TestCreateReplicationRequestMobileSyncModeAndConflictLogging(t *testing.T) 
 			change: func(plan *providerschema.Replication) { plan.ConflictLogging = testConflictLogging() },
 			want:   map[string]string{"conflictLogging": testConflictLoggingJSON},
 		},
+		{
+			name:   "forward local only true is sent",
+			change: func(plan *providerschema.Replication) { plan.ForwardLocalOnly = types.BoolValue(true) },
+			want:   map[string]string{"forwardLocalOnly": `true`},
+		},
+		{
+			name: "configured pause values are sent with the conflict logging",
+			change: func(plan *providerschema.Replication) {
+				plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(60))
+			},
+			want: map[string]string{"conflictLogging": testConflictLoggingJSONWithPause(1000, 60)},
+		},
+		{
+			name: "pause values that are not configured are unknown and not sent",
+			change: func(plan *providerschema.Replication) {
+				plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Unknown(), types.Int64Unknown())
+			},
+			want: map[string]string{"conflictLogging": testConflictLoggingJSON},
+		},
+		{
+			name:   "a key filter flag is sent only when it is true",
+			change: func(plan *providerschema.Replication) { plan.Filter = testKeyFilter(true, true, true, false) },
+			want: map[string]string{"filter": `{
+				"documentExcludeOptions": {"deletion": true, "expiration": true, "ttl": false, "binary": false},
+				"expressions": {"regEx": "^k", "skipRestream": false, "applyToDeletions": true}}`},
+		},
 	}
 
 	for _, tt := range tests {
@@ -1338,7 +1715,7 @@ func TestCreateReplicationRequestMobileSyncModeAndConflictLogging(t *testing.T) 
 			var fields map[string]json.RawMessage
 			require.NoError(t, json.Unmarshal(body, &fields))
 
-			for _, key := range []string{"mobileSyncMode", "conflictLogging"} {
+			for _, key := range []string{"mobileSyncMode", "conflictLogging", "forwardLocalOnly"} {
 				want, ok := tt.want[key]
 				if !ok {
 					assert.NotContains(t, fields, key)
@@ -1346,6 +1723,10 @@ func TestCreateReplicationRequestMobileSyncModeAndConflictLogging(t *testing.T) 
 				}
 				require.Contains(t, fields, key)
 				assert.JSONEq(t, want, string(fields[key]))
+			}
+			// The request model always has a filter, so it is checked only when the case expects one.
+			if want, ok := tt.want["filter"]; ok {
+				assert.JSONEq(t, want, string(fields["filter"]))
 			}
 		})
 	}
@@ -1414,14 +1795,52 @@ func TestUpdateReplicationRequest(t *testing.T) {
 				plan.Filter = &providerschema.ReplicationFilter{
 					DocumentExcludeOptions: allFalseDocumentExcludeOptions(),
 					Expressions: &providerschema.ReplicationFilterExpressions{
-						RegEx:        types.StringValue("^b"),
-						SkipRestream: types.BoolValue(true),
+						RegEx:              types.StringValue("^b"),
+						SkipRestream:       types.BoolValue(true),
+						ApplyToDeletions:   types.BoolValue(false),
+						ApplyToExpirations: types.BoolValue(false),
 					},
 				}
 			},
 			want: `{"priority": "medium", "networkUsageLimit": 0, "filter": {
 				"documentExcludeOptions": {"deletion": false, "expiration": false, "ttl": false, "binary": false},
 				"expressions": {"regEx": "^b", "skipRestream": true}}}`,
+		},
+		{
+			name:        "a key filter flag turned on sends the full filter with the flag",
+			changeState: func(state *providerschema.Replication) { state.Filter = testKeyFilter(true, true, false, false) },
+			change:      func(plan *providerschema.Replication) { plan.Filter = testKeyFilter(true, true, false, true) },
+			want: `{"priority": "medium", "networkUsageLimit": 0, "filter": {
+				"documentExcludeOptions": {"deletion": true, "expiration": true, "ttl": false, "binary": false},
+				"expressions": {"regEx": "^k", "skipRestream": false, "applyToExpirations": true}}}`,
+		},
+		{
+			name:        "a key filter flag turned off is sent as false, and an unchanged true flag is sent again",
+			changeState: func(state *providerschema.Replication) { state.Filter = testKeyFilter(true, true, true, true) },
+			change:      func(plan *providerschema.Replication) { plan.Filter = testKeyFilter(true, true, true, false) },
+			want: `{"priority": "medium", "networkUsageLimit": 0, "filter": {
+				"documentExcludeOptions": {"deletion": true, "expiration": true, "ttl": false, "binary": false},
+				"expressions": {"regEx": "^k", "skipRestream": false, "applyToDeletions": true, "applyToExpirations": false}}}`,
+		},
+		{
+			name:        "removed expressions turn off the key filter flags that are on",
+			changeState: func(state *providerschema.Replication) { state.Filter = testKeyFilter(true, true, true, false) },
+			change: func(plan *providerschema.Replication) {
+				plan.Filter = testKeyFilter(true, true, false, false)
+				plan.Filter.Expressions = nil
+			},
+			want: `{"priority": "medium", "networkUsageLimit": 0, "filter": {
+				"documentExcludeOptions": {"deletion": true, "expiration": true, "ttl": false, "binary": false},
+				"expressions": {"regEx": "", "skipRestream": false, "applyToDeletions": false}}}`,
+		},
+		{
+			name: "key filter flags with no value in state are false, so the filter is not sent again",
+			changeState: func(state *providerschema.Replication) {
+				state.Filter.Expressions.ApplyToDeletions = types.BoolNull()
+				state.Filter.Expressions.ApplyToExpirations = types.BoolNull()
+			},
+			change: func(*providerschema.Replication) {},
+			want:   `{"priority": "medium", "networkUsageLimit": 0}`,
 		},
 		{
 			name: "changed mobile sync mode is sent",
@@ -1439,9 +1858,82 @@ func TestUpdateReplicationRequest(t *testing.T) {
 			want:   `{"priority": "medium", "networkUsageLimit": 0, "mobileSyncMode": "off"}`,
 		},
 		{
+			name:   "changed forward local only is sent",
+			change: func(plan *providerschema.Replication) { plan.ForwardLocalOnly = types.BoolValue(true) },
+			want:   `{"priority": "medium", "networkUsageLimit": 0, "forwardLocalOnly": true}`,
+		},
+		{
+			name:        "forward local only set back to false is sent",
+			changeState: func(state *providerschema.Replication) { state.ForwardLocalOnly = types.BoolValue(true) },
+			change:      func(*providerschema.Replication) {},
+			want:        `{"priority": "medium", "networkUsageLimit": 0, "forwardLocalOnly": false}`,
+		},
+		{
+			name:        "false with no value in state is not sent",
+			changeState: func(state *providerschema.Replication) { state.ForwardLocalOnly = types.BoolNull() },
+			change:      func(*providerschema.Replication) {},
+			want:        `{"priority": "medium", "networkUsageLimit": 0}`,
+		},
+		{
 			name:   "added conflict logging sends the full configuration",
 			change: func(plan *providerschema.Replication) { plan.ConflictLogging = testConflictLogging() },
 			want:   `{"priority": "medium", "networkUsageLimit": 0, "conflictLogging": ` + testConflictLoggingJSON + `}`,
+		},
+		{
+			name: "changed pause values send the full configuration with both values",
+			changeState: func(state *providerschema.Replication) {
+				state.ConflictLogging = testConflictLoggingWithPause(types.Int64Value(0), types.Int64Value(0))
+			},
+			change: func(plan *providerschema.Replication) {
+				plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(60))
+			},
+			want: `{"priority": "medium", "networkUsageLimit": 0, "conflictLogging": ` + testConflictLoggingJSONWithPause(1000, 60) + `}`,
+		},
+		{
+			name: "pause values set to 0 are sent, which stops pausing",
+			changeState: func(state *providerschema.Replication) {
+				state.ConflictLogging = testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(60))
+			},
+			change: func(plan *providerschema.Replication) {
+				plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Value(0), types.Int64Value(0))
+			},
+			want: `{"priority": "medium", "networkUsageLimit": 0, "conflictLogging": ` + testConflictLoggingJSONWithPause(0, 0) + `}`,
+		},
+		{
+			name: "a changed rule does not send the unchanged pause values, which the API keeps",
+			changeState: func(state *providerschema.Replication) {
+				state.ConflictLogging = testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(60))
+			},
+			change: func(plan *providerschema.Replication) {
+				plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(60))
+				plan.ConflictLogging.Collection = types.StringValue("logs.other")
+			},
+			want: `{"priority": "medium", "networkUsageLimit": 0, "conflictLogging": {
+				"disabled": false,
+				"bucket": "bG9ncw==",
+				"collection": "logs.other",
+				"loggingRules": {
+					"inventory": {"bucket": "bG9ncw==", "collection": "logs.inv"},
+					"sales": {},
+					"agents.partners": null
+				}}}`,
+		},
+		{
+			name: "added conflict logging without pause values does not send them",
+			change: func(plan *providerschema.Replication) {
+				plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Unknown(), types.Int64Unknown())
+			},
+			want: `{"priority": "medium", "networkUsageLimit": 0, "conflictLogging": ` + testConflictLoggingJSON + `}`,
+		},
+		{
+			name: "pause values with no value in state and none configured send no update",
+			changeState: func(state *providerschema.Replication) {
+				state.ConflictLogging = testConflictLoggingWithPause(types.Int64Null(), types.Int64Null())
+			},
+			change: func(plan *providerschema.Replication) {
+				plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Null(), types.Int64Null())
+			},
+			want: `{"priority": "medium", "networkUsageLimit": 0}`,
 		},
 		{
 			name:        "removed conflict logging sends an empty object, which clears it",
@@ -1476,6 +1968,15 @@ func TestUpdateReplicationRequest(t *testing.T) {
 				plan.Priority = types.StringValue("low")
 				plan.MobileSyncMode = types.StringValue(providerschema.ReplicationMobileSyncModeActive)
 				plan.ConflictLogging = testConflictLogging()
+			},
+			want: `{"priority": "low", "networkUsageLimit": 0}`,
+		},
+		{
+			name:        "changed priority does not send the unchanged forward local only",
+			changeState: func(state *providerschema.Replication) { state.ForwardLocalOnly = types.BoolValue(true) },
+			change: func(plan *providerschema.Replication) {
+				plan.Priority = types.StringValue("low")
+				plan.ForwardLocalOnly = types.BoolValue(true)
 			},
 			want: `{"priority": "low", "networkUsageLimit": 0}`,
 		},

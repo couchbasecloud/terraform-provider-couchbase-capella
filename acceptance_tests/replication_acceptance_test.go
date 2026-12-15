@@ -80,6 +80,7 @@ func TestAccReplicationResource(t *testing.T) {
 					resource.TestCheckResourceAttr(testAccReplicationReference, "direction", "oneWay"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "priority", "high"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "network_usage_limit", "0"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "forward_local_only", "false"),
 					resource.TestCheckNoResourceAttr(testAccReplicationReference, "reverse_replication_id"),
 					resource.TestCheckNoResourceAttr(testAccReplicationReference, "mappings.#"),
 					resource.TestCheckNoResourceAttr(testAccReplicationReference, "filter.%"),
@@ -213,6 +214,8 @@ func TestAccReplicationResourceFilter(t *testing.T) {
 					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.document_exclude_options.binary", "true"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.expressions.reg_ex", "REGEXP_CONTAINS(META().id, '^order')"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.expressions.skip_restream", "true"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.expressions.apply_to_deletions", "false"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.expressions.apply_to_expirations", "false"),
 				),
 			},
 			testAccReplicationImportStep(),
@@ -241,6 +244,79 @@ func TestAccReplicationResourceFilter(t *testing.T) {
 					},
 				},
 				Check: resource.TestCheckNoResourceAttr(testAccReplicationReference, "filter.%"),
+			},
+		},
+	})
+}
+
+// TestAccReplicationResourceKeyFilter applies the key expression to deletions and expirations, imports,
+// turns one flag off, and removes the expression, which turns the other one off.
+func TestAccReplicationResourceKeyFilter(t *testing.T) {
+	requireKeyFilterServerVersion(t)
+	requireReplicationAnchor(t)
+	buckets := newReplicationTestBuckets(false)
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		CheckDestroy:             testAccCheckReplicationClustersHealthy(),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: testAccPreConfigWaitForReplicationClusters(t),
+				Config:    testAccReplicationBucketsConfig(buckets),
+				Check:     testAccCheckReplicationClustersHealthy(),
+			},
+			{
+				Config: testAccReplicationConfig(buckets, fmt.Sprintf(replicationKeyFilter, "true")),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					// A create can leave both clusters in the Peering state. Wait before the post-apply refresh.
+					testAccCheckReplicationClustersHealthy(),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.document_exclude_options.deletion", "true"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.document_exclude_options.expiration", "true"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.expressions.reg_ex", "REGEXP_CONTAINS(META().id, '^order')"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.expressions.apply_to_deletions", "true"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.expressions.apply_to_expirations", "true"),
+				),
+			},
+			{
+				// The data source fails while a cluster is not healthy, so it is read only after the wait above.
+				Config: testAccReplicationConfig(buckets, fmt.Sprintf(replicationKeyFilter, "true")) + testAccReplicationDataSourceConfig(),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(testAccReplicationDataSourceReference, "filter.expressions.apply_to_deletions", "true"),
+					resource.TestCheckResourceAttr(testAccReplicationDataSourceReference, "filter.expressions.apply_to_expirations", "true"),
+					testAccCheckReplicationDataSourceMatchesResource(
+						"filter.document_exclude_options.deletion",
+						"filter.document_exclude_options.expiration",
+						"filter.expressions.reg_ex",
+						"filter.expressions.apply_to_deletions",
+						"filter.expressions.apply_to_expirations",
+					),
+				),
+			},
+			testAccReplicationImportStep(),
+			{
+				Config: testAccReplicationConfig(buckets, fmt.Sprintf(replicationKeyFilter, "false")),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(testAccReplicationReference, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.expressions.apply_to_deletions", "true"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.expressions.apply_to_expirations", "false"),
+				),
+			},
+			{
+				Config: testAccReplicationConfig(buckets, replicationExcludeDeletionsAndExpirations),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(testAccReplicationReference, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.document_exclude_options.deletion", "true"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "filter.document_exclude_options.expiration", "true"),
+					resource.TestCheckNoResourceAttr(testAccReplicationReference, "filter.expressions.%"),
+				),
 			},
 		},
 	})
@@ -360,6 +436,124 @@ func TestAccReplicationResourceMobileSyncModeUpdateNeedsECCV(t *testing.T) {
 	})
 }
 
+// TestAccReplicationResourceForwardLocalOnly creates a replication with forward_local_only on, reads it
+// through the data source, imports it, and turns it off and on again. Capella does not turn on cross
+// cluster versioning for it, so a replication is first created with mobile_sync_mode = "active", which
+// does, and then removed. The buckets keep cross cluster versioning.
+func TestAccReplicationResourceForwardLocalOnly(t *testing.T) {
+	requireForwardLocalOnlyServerVersion(t)
+	requireReplicationAnchor(t)
+	buckets := newReplicationTestBuckets(false)
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		CheckDestroy:             testAccCheckReplicationClustersHealthy(),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: testAccPreConfigWaitForReplicationClusters(t),
+				Config:    testAccReplicationBucketsConfig(buckets),
+				Check:     testAccCheckReplicationClustersHealthy(),
+			},
+			{
+				Config: testAccReplicationConfig(buckets, replicationMobileActive),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					// A create can leave both clusters in the Peering state. Wait before the post-apply refresh.
+					testAccCheckReplicationClustersHealthy(),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "mobile_sync_mode", "active"),
+					testAccCheckReplicationBucketsECCV(t),
+				),
+			},
+			{
+				// Removes the replication and keeps the buckets, which keep cross cluster versioning.
+				Config: testAccReplicationBucketsConfig(buckets),
+				Check:  testAccCheckReplicationClustersHealthy(),
+			},
+			{
+				PreConfig: testAccPreConfigWaitForReplicationClusters(t),
+				Config:    testAccReplicationConfig(buckets, replicationForwardLocalOnly),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					// A create can leave both clusters in the Peering state. Wait before the post-apply refresh.
+					testAccCheckReplicationClustersHealthy(),
+					resource.TestCheckResourceAttrSet(testAccReplicationReference, "id"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "forward_local_only", "true"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "mobile_sync_mode", "off"),
+				),
+			},
+			{
+				// The data source fails while a cluster is not healthy, so it is read only after the wait above.
+				Config: testAccReplicationConfig(buckets, replicationForwardLocalOnly) + testAccReplicationDataSourceConfig(),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(testAccReplicationDataSourceReference, "forward_local_only", "true"),
+					testAccCheckReplicationDataSourceMatchesResource("id", "forward_local_only", "mobile_sync_mode"),
+				),
+			},
+			testAccReplicationImportStep(),
+			{
+				// Removing it from the config sets it back to the default, false.
+				Config: testAccReplicationConfig(buckets, ""),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(testAccReplicationReference, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.TestCheckResourceAttr(testAccReplicationReference, "forward_local_only", "false"),
+			},
+			{
+				Config: testAccReplicationConfig(buckets, replicationForwardLocalOnly),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(testAccReplicationReference, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.TestCheckResourceAttr(testAccReplicationReference, "forward_local_only", "true"),
+			},
+		},
+	})
+}
+
+// TestAccReplicationResourceForwardLocalOnlyNeedsECCV checks that a create and an update with
+// forward_local_only on both fail while cross cluster versioning is off on the buckets.
+func TestAccReplicationResourceForwardLocalOnlyNeedsECCV(t *testing.T) {
+	requireForwardLocalOnlyServerVersion(t)
+	requireReplicationAnchor(t)
+	buckets := newReplicationTestBuckets(false)
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		CheckDestroy:             testAccCheckReplicationClustersHealthy(),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: testAccPreConfigWaitForReplicationClusters(t),
+				Config:    testAccReplicationBucketsConfig(buckets),
+				Check:     testAccCheckReplicationClustersHealthy(),
+			},
+			{
+				Config:      testAccReplicationConfig(buckets, replicationForwardLocalOnly),
+				ExpectError: replicationForwardLocalOnlyECCVError,
+			},
+			{
+				PreConfig: testAccPreConfigWaitForReplicationClusters(t),
+				Config:    testAccReplicationConfig(buckets, ""),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					// A create can leave both clusters in the Peering state. Wait before the post-apply refresh.
+					testAccCheckReplicationClustersHealthy(),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "forward_local_only", "false"),
+				),
+			},
+			{
+				Config:      testAccReplicationConfig(buckets, replicationForwardLocalOnly),
+				ExpectError: replicationForwardLocalOnlyECCVError,
+			},
+		},
+	})
+}
+
+// replicationForwardLocalOnlyECCVError matches the API's error for forward_local_only without cross
+// cluster versioning on the source bucket. An update gets the v4 412 message, and a failed async create
+// reports the create job's error. Terraform wraps long messages, so any white space is allowed.
+var replicationForwardLocalOnlyECCVError = regexp.MustCompile(`forwardLocalOnly\s+requires\s+(cross\s+cluster\s+` +
+	`versioning\s+to\s+be\s+enabled\s+on\s+the\s+source\s+bucket|source\s+bucket\s+to\s+have\s+enableCrossClusterVersioning)`)
+
 // TestAccReplicationResourceConflictLogging creates a replication with conflict logging and every rule
 // state, imports it, disables it, and removes it. It needs Couchbase Server 8.0 or later.
 func TestAccReplicationResourceConflictLogging(t *testing.T) {
@@ -389,6 +583,8 @@ func TestAccReplicationResourceConflictLogging(t *testing.T) {
 					resource.TestCheckResourceAttrPair(testAccReplicationReference, "conflict_logging.logging_rules.inventory.bucket", "couchbase-capella_bucket.log", "id"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.logging_rules.inventory.collection", "logs.inventory"),
 					resource.TestCheckNoResourceAttr(testAccReplicationReference, "conflict_logging.logging_rules.sales.bucket"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.pause_threshold", "0"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.monitor_duration_in_seconds", "0"),
 				),
 			},
 			testAccReplicationImportStep(),
@@ -494,6 +690,92 @@ func TestAccReplicationResourceMemoryThrottler(t *testing.T) {
 	})
 }
 
+// TestAccReplicationResourceConflictLoggingPause sets the conflict pause values, reads them through the
+// data source, imports, and checks that the stored values are kept when the config leaves them out and
+// when conflict_logging is removed and added back without them. It then turns pausing off with 0 and 0.
+// It needs Couchbase Server 8.0.3 or later.
+func TestAccReplicationResourceConflictLoggingPause(t *testing.T) {
+	requireConflictLoggingPauseServerVersion(t)
+	requireReplicationAnchor(t)
+	buckets := newReplicationTestBuckets(true)
+	buckets.log = randomStringWithPrefix("tf_acc_repl_log_")
+	config := func(conflictLogging string) string {
+		return testAccReplicationConfig(buckets, replicationMobileActive+conflictLogging)
+	}
+	withDataSource := func(conflictLogging string) string {
+		return config(conflictLogging) + testAccReplicationDataSourceConfig()
+	}
+	checkPause := func(threshold, duration string) resource.TestCheckFunc {
+		return resource.ComposeAggregateTestCheckFunc(
+			resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.pause_threshold", threshold),
+			resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.monitor_duration_in_seconds", duration),
+			resource.TestCheckResourceAttr(testAccReplicationDataSourceReference, "conflict_logging.pause_threshold", threshold),
+			resource.TestCheckResourceAttr(testAccReplicationDataSourceReference, "conflict_logging.monitor_duration_in_seconds", duration),
+		)
+	}
+	expectUpdate := resource.ConfigPlanChecks{
+		PreApply: []plancheck.PlanCheck{
+			plancheck.ExpectResourceAction(testAccReplicationReference, plancheck.ResourceActionUpdate),
+		},
+	}
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		CheckDestroy:             testAccCheckReplicationClustersHealthy(),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: testAccPreConfigWaitForReplicationClusters(t),
+				Config:    testAccReplicationBucketsConfig(buckets),
+				Check:     testAccCheckReplicationClustersHealthy(),
+			},
+			{
+				Config: config(fmt.Sprintf(replicationConflictLoggingPause, 1000, 60)),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					// A create can leave both clusters in the Peering state. Wait before the post-apply refresh.
+					testAccCheckReplicationClustersHealthy(),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.disabled", "false"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.pause_threshold", "1000"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.monitor_duration_in_seconds", "60"),
+				),
+			},
+			{
+				// The data source fails while a cluster is not healthy, so it is read only after the wait above.
+				Config: withDataSource(fmt.Sprintf(replicationConflictLoggingPause, 1000, 60)),
+				Check:  checkPause("1000", "60"),
+			},
+			testAccReplicationImportStep(),
+			{
+				// Values that are not set keep the ones in state, so there is nothing to change.
+				Config: withDataSource(fmt.Sprintf(replicationConflictLogging, "false")),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: checkPause("1000", "60"),
+			},
+			{
+				// Removing conflict_logging clears the configuration, but the API keeps the pause values.
+				Config:           withDataSource(""),
+				ConfigPlanChecks: expectUpdate,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckNoResourceAttr(testAccReplicationReference, "conflict_logging.%"),
+					resource.TestCheckNoResourceAttr(testAccReplicationDataSourceReference, "conflict_logging.%"),
+				),
+			},
+			{
+				// Added back without pause values, the block reads the values the API kept.
+				Config:           withDataSource(fmt.Sprintf(replicationConflictLogging, "false")),
+				ConfigPlanChecks: expectUpdate,
+				Check:            checkPause("1000", "60"),
+			},
+			{
+				Config:           withDataSource(fmt.Sprintf(replicationConflictLoggingPause, 0, 0)),
+				ConfigPlanChecks: expectUpdate,
+				Check:            checkPause("0", "0"),
+			},
+		},
+	})
+}
+
 // TestAccReplicationResourceInvalidConfig checks the plan-time validation. It makes no API call.
 func TestAccReplicationResourceInvalidConfig(t *testing.T) {
 	resource.ParallelTest(t, resource.TestCase{
@@ -514,6 +796,21 @@ func TestAccReplicationResourceInvalidConfig(t *testing.T) {
 				PlanOnly: true,
 				// Terraform wraps long error messages, so the pattern allows any white space between the words.
 				ExpectError: regexp.MustCompile(`must\s+set\s+both\s+bucket\s+and\s+collection,\s+or\s+neither`),
+			},
+			{
+				Config:      testAccReplicationPlanOnlyConfig(replicationForwardLocalOnlyWithMobile),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`forward_local_only\s+=\s+true\s+cannot\s+be\s+used\s+with\s+mobile_sync_mode\s+=\s+"active"`),
+			},
+			{
+				Config:      testAccReplicationPlanOnlyConfig(replicationKeyFilterWithoutDeletion),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`apply_to_deletions\s+=\s+true\s+needs\s+filter.document_exclude_options.deletion\s+=\s+true`),
+			},
+			{
+				Config:      testAccReplicationPlanOnlyConfig(replicationConflictLoggingPauseHalf),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`must\s+both\s+be\s+0,\s+or\s+both\s+be\s+greater\s+than\s+0`),
 			},
 			{
 				Config:      testAccReplicationPlanOnlyConfig(fmt.Sprintf(replicationMemoryThrottlerPlanOnly, 4, 5000)),
@@ -761,6 +1058,39 @@ func requireConflictLoggingServerVersion(t *testing.T) {
 	major, _, _ := strings.Cut(globalServerVersion, ".")
 	if version, err := strconv.Atoi(major); err != nil || version < 8 {
 		t.Skipf("conflict logging needs Couchbase Server 8.0 or later, and TF_VAR_server_version is %q", globalServerVersion)
+	}
+}
+
+// requireKeyFilterServerVersion skips a test below Couchbase Server 7.6. The key filter flags need 7.6.10
+// or a later 7.6 release, or 8.0.1 or later, but TF_VAR_server_version has no patch level, so an older 7.6
+// or 8.0 cluster fails the test instead of skipping it.
+func requireKeyFilterServerVersion(t *testing.T) {
+	t.Helper()
+	version, err := strconv.ParseFloat(globalServerVersion, 64)
+	if err != nil || version < 7.6 {
+		t.Skipf("the key filter flags need Couchbase Server 7.6.10 or later, and TF_VAR_server_version is %q", globalServerVersion)
+	}
+}
+
+// requireConflictLoggingPauseServerVersion skips a test below Couchbase Server 8.0. The pause values
+// need 8.0.3 or later, but TF_VAR_server_version has no patch level, so an 8.0 cluster older than
+// 8.0.3 fails the test instead of skipping it.
+func requireConflictLoggingPauseServerVersion(t *testing.T) {
+	t.Helper()
+	major, _, _ := strings.Cut(globalServerVersion, ".")
+	if version, err := strconv.Atoi(major); err != nil || version < 8 {
+		t.Skipf("conflict logging pause needs Couchbase Server 8.0.3 or later, and TF_VAR_server_version is %q", globalServerVersion)
+	}
+}
+
+// requireForwardLocalOnlyServerVersion skips a test below Couchbase Server 8.0. forward_local_only needs
+// 8.0.3 or later, but TF_VAR_server_version has no patch level, so an 8.0 cluster older than 8.0.3
+// fails the test instead of skipping it.
+func requireForwardLocalOnlyServerVersion(t *testing.T) {
+	t.Helper()
+	major, _, _ := strings.Cut(globalServerVersion, ".")
+	if version, err := strconv.Atoi(major); err != nil || version < 8 {
+		t.Skipf("forward_local_only needs Couchbase Server 8.0.3 or later, and TF_VAR_server_version is %q", globalServerVersion)
 	}
 }
 
@@ -1161,6 +1491,43 @@ const (
   }
 `
 
+	replicationKeyFilter = `
+  filter = {
+    document_exclude_options = {
+      deletion   = true
+      expiration = true
+    }
+    expressions = {
+      reg_ex               = "REGEXP_CONTAINS(META().id, '^order')"
+      apply_to_deletions   = true
+      apply_to_expirations = %s
+    }
+  }
+`
+
+	replicationExcludeDeletionsAndExpirations = `
+  filter = {
+    document_exclude_options = {
+      deletion   = true
+      expiration = true
+    }
+  }
+`
+
+	replicationKeyFilterWithoutDeletion = `
+  source_bucket = "c291cmNl"
+  target = {
+    cluster = "ffffffff-aaaa-1414-eeee-000000000000"
+    bucket  = "dGFyZ2V0"
+  }
+  filter = {
+    expressions = {
+      reg_ex             = "REGEXP_CONTAINS(META().id, '^order')"
+      apply_to_deletions = true
+    }
+  }
+`
+
 	replicationTwoWay = `
   direction = "twoWay"
 `
@@ -1228,6 +1595,20 @@ const (
   mobile_sync_mode = "active"
 `
 
+	replicationForwardLocalOnly = `
+  forward_local_only = true
+`
+
+	replicationForwardLocalOnlyWithMobile = `
+  source_bucket = "c291cmNl"
+  target = {
+    cluster = "ffffffff-aaaa-1414-eeee-000000000000"
+    bucket  = "dGFyZ2V0"
+  }
+  mobile_sync_mode   = "active"
+  forward_local_only = true
+`
+
 	replicationConflictLogging = `
   conflict_logging = {
     disabled   = %s
@@ -1249,6 +1630,46 @@ const (
     couchbase-capella_collection.log_default,
     couchbase-capella_collection.log_inventory,
   ]
+`
+
+	replicationConflictLoggingPause = `
+  conflict_logging = {
+    disabled                    = false
+    bucket                      = couchbase-capella_bucket.log.id
+    collection                  = "logs.default"
+    pause_threshold             = %d
+    monitor_duration_in_seconds = %d
+
+    logging_rules = {
+      "inventory"    = { bucket = couchbase-capella_bucket.log.id, collection = "logs.inventory" }
+      "sales"        = {}
+      "sales.orders" = null
+    }
+  }
+
+  depends_on = [
+    couchbase-capella_collection.source_orders,
+    couchbase-capella_collection.target_orders,
+    couchbase-capella_scope.source_inventory,
+    couchbase-capella_scope.target_inventory,
+    couchbase-capella_collection.log_default,
+    couchbase-capella_collection.log_inventory,
+  ]
+`
+
+	replicationConflictLoggingPauseHalf = `
+  source_bucket = "c291cmNl"
+  target = {
+    cluster = "ffffffff-aaaa-1414-eeee-000000000000"
+    bucket  = "dGFyZ2V0"
+  }
+  conflict_logging = {
+    disabled                    = false
+    bucket                      = "bG9ncw=="
+    collection                  = "logs.default"
+    pause_threshold             = 1000
+    monitor_duration_in_seconds = 0
+  }
 `
 
 	replicationConflictLoggingDisabledEmpty = `

@@ -48,6 +48,7 @@ func allFalseExcludeOptions() *ReplicationDocumentExcludeOptions {
 
 func TestNewReplicationFilter(t *testing.T) {
 	deletionOnly := &replicationapi.DocumentExcludeOptions{Deletion: true}
+	on, off := true, false
 
 	tests := []struct {
 		name  string
@@ -69,20 +70,42 @@ func TestNewReplicationFilter(t *testing.T) {
 					Deletion: types.BoolValue(true), Expiration: types.BoolValue(false),
 					TTL: types.BoolValue(false), Binary: types.BoolValue(false),
 				},
-				Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(false)},
+				Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(false),
+					ApplyToDeletions: types.BoolValue(false), ApplyToExpirations: types.BoolValue(false)},
 			},
 		},
 		{
-			name:  "skip_restream is kept from prior because GET never returns it",
-			api:   &replicationapi.Filter{Expressions: &replicationapi.FilterExpressions{RegEx: "^a"}},
-			prior: &ReplicationFilter{Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(true)}},
-			want:  &ReplicationFilter{Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(true)}},
+			name: "key filter flags from the API are mapped",
+			api: &replicationapi.Filter{
+				DocumentExcludeOptions: &replicationapi.DocumentExcludeOptions{Deletion: true, Expiration: true},
+				Expressions: &replicationapi.FilterExpressions{
+					RegEx: "^a", ApplyToDeletions: &on, ApplyToExpirations: &off,
+				},
+			},
+			want: &ReplicationFilter{
+				DocumentExcludeOptions: &ReplicationDocumentExcludeOptions{
+					Deletion: types.BoolValue(true), Expiration: types.BoolValue(true),
+					TTL: types.BoolValue(false), Binary: types.BoolValue(false),
+				},
+				Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(false),
+					ApplyToDeletions: types.BoolValue(true), ApplyToExpirations: types.BoolValue(false)},
+			},
 		},
 		{
-			name:  "all-false exclude options dropped by the API are kept from prior",
-			api:   &replicationapi.Filter{Expressions: &replicationapi.FilterExpressions{RegEx: "^a"}},
-			prior: &ReplicationFilter{DocumentExcludeOptions: allFalseExcludeOptions(), Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(false)}},
-			want:  &ReplicationFilter{DocumentExcludeOptions: allFalseExcludeOptions(), Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(false)}},
+			name: "skip_restream is kept from prior because GET never returns it",
+			api:  &replicationapi.Filter{Expressions: &replicationapi.FilterExpressions{RegEx: "^a"}},
+			prior: &ReplicationFilter{Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(true),
+				ApplyToDeletions: types.BoolValue(false), ApplyToExpirations: types.BoolValue(false)}},
+			want: &ReplicationFilter{Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(true),
+				ApplyToDeletions: types.BoolValue(false), ApplyToExpirations: types.BoolValue(false)}},
+		},
+		{
+			name: "all-false exclude options dropped by the API are kept from prior",
+			api:  &replicationapi.Filter{Expressions: &replicationapi.FilterExpressions{RegEx: "^a"}},
+			prior: &ReplicationFilter{DocumentExcludeOptions: allFalseExcludeOptions(), Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(false),
+				ApplyToDeletions: types.BoolValue(false), ApplyToExpirations: types.BoolValue(false)}},
+			want: &ReplicationFilter{DocumentExcludeOptions: allFalseExcludeOptions(), Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(false),
+				ApplyToDeletions: types.BoolValue(false), ApplyToExpirations: types.BoolValue(false)}},
 		},
 		{
 			name:  "a filter with only defaults dropped by the API is kept from prior",
@@ -100,9 +123,10 @@ func TestNewReplicationFilter(t *testing.T) {
 			want:  &ReplicationFilter{},
 		},
 		{
-			name:  "expressions that the API dropped show as drift",
-			prior: &ReplicationFilter{Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(false)}},
-			want:  &ReplicationFilter{},
+			name: "expressions that the API dropped show as drift",
+			prior: &ReplicationFilter{Expressions: &ReplicationFilterExpressions{RegEx: types.StringValue("^a"), SkipRestream: types.BoolValue(false),
+				ApplyToDeletions: types.BoolValue(false), ApplyToExpirations: types.BoolValue(false)}},
+			want: &ReplicationFilter{},
 		},
 	}
 
@@ -175,6 +199,7 @@ func TestNewReplication(t *testing.T) {
 		assert.False(t, got.TargetDetails.IsNull())
 		assert.Equal(t, `"user-1"`, got.Audit.Attributes()["created_by"].String())
 		assert.Equal(t, ReplicationMobileSyncModeOff, got.MobileSyncMode.ValueString())
+		assert.Equal(t, types.BoolValue(false), got.ForwardLocalOnly, "a GET without forwardLocalOnly reads as false")
 		assert.Nil(t, got.ConflictLogging, "GET omits conflictLogging when it was never set")
 		assert.True(t, got.DcpFlowControlThrottle.IsNull(), "a GET without dcpFlowControlThrottle reads as null")
 		assert.True(t, got.ComponentEventsChanLength.IsNull(), "a GET without componentEventsChanLength reads as null")
@@ -188,6 +213,14 @@ func TestNewReplication(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, types.Int64Value(50), got.DcpFlowControlThrottle)
 		assert.Equal(t, types.Int64Value(5000), got.ComponentEventsChanLength)
+	})
+
+	t.Run("forwardLocalOnly from the API is mapped", func(t *testing.T) {
+		resp := testGetReplicationResponse()
+		resp.ForwardLocalOnly = true
+		got, err := NewReplication(ctx, resp, "org-1", "proj-1", "cluster-1", nil)
+		require.NoError(t, err)
+		assert.Equal(t, types.BoolValue(true), got.ForwardLocalOnly)
 	})
 
 	t.Run("error is null when the API reports none, and set when it reports one", func(t *testing.T) {
@@ -263,6 +296,7 @@ func TestNewReplication(t *testing.T) {
 
 func TestNewReplicationConflictLogging(t *testing.T) {
 	bucket, collection := "bG9ncw==", "logs.inv"
+	threshold, duration := int64(1000), int64(60)
 	ruleType := types.ObjectType{AttrTypes: ReplicationLoggingRule{}.AttributeTypes()}
 
 	tests := []struct {
@@ -281,6 +315,23 @@ func TestNewReplicationConflictLogging(t *testing.T) {
 				Bucket:       types.StringValue(bucket),
 				Collection:   types.StringValue("logs.default"),
 				LoggingRules: types.MapNull(ruleType),
+				// GET omits the pause values when the API does not have them.
+				PauseThreshold:           types.Int64Null(),
+				MonitorDurationInSeconds: types.Int64Null(),
+			},
+		},
+		{
+			name: "pause values from the API are mapped, and missing ones are null",
+			api: &replicationapi.GetConflictLogging{
+				Bucket: bucket, Collection: "logs.default", PauseThreshold: &threshold, MonitorDurationInSeconds: &duration,
+			},
+			want: &ReplicationConflictLogging{
+				Disabled:                 types.BoolValue(false),
+				Bucket:                   types.StringValue(bucket),
+				Collection:               types.StringValue("logs.default"),
+				LoggingRules:             types.MapNull(ruleType),
+				PauseThreshold:           types.Int64Value(1000),
+				MonitorDurationInSeconds: types.Int64Value(60),
 			},
 		},
 		{
@@ -336,6 +387,10 @@ func TestNewReplicationConflictLogging(t *testing.T) {
 			assert.Equal(t, tt.want.Bucket, got.Bucket)
 			assert.Equal(t, tt.want.Collection, got.Collection)
 			assert.True(t, tt.want.LoggingRules.Equal(got.LoggingRules), "got %s", got.LoggingRules)
+			// A field missing from the response is null, which is also the zero value of tt.want.
+			assert.True(t, tt.want.PauseThreshold.Equal(got.PauseThreshold), "pause_threshold: got %s", got.PauseThreshold)
+			assert.True(t, tt.want.MonitorDurationInSeconds.Equal(got.MonitorDurationInSeconds),
+				"monitor_duration_in_seconds: got %s", got.MonitorDurationInSeconds)
 		})
 	}
 }

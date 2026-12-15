@@ -13,6 +13,7 @@ replication = {
   direction           = "oneWay"
   priority            = "high"
   network_usage_limit = 0
+  forward_local_only  = false
 }
 
 mobile_replication = {
