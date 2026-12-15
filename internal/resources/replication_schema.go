@@ -152,19 +152,18 @@ func ReplicationSchema() schema.Schema {
 	capellaschema.AddAttr(attrs, "forward_local_only", replicationBuilder, forwardLocalOnly)
 	forwardLocalOnly.MarkdownDescription = capellaschema.ReplicationForwardLocalOnlyDescription
 
-	// The API keeps a stored value that an update leaves out, and returns none on a source older than
-	// Couchbase Server 8.5, so a value that is not configured is the one in state, null included.
-	dcpFlowControlThrottle := int64Attribute(optional, computed)
+	// The API keeps a stored value that an update leaves out, so a value that is not configured is the one in
+	// state. It is null on a source older than Couchbase Server 8.5. A null stays unknown in the plan, since the
+	// API returns a value once the source is on 8.5.
+	dcpFlowControlThrottle := int64Attribute(optional, computed, useStateForUnknown)
 	dcpFlowControlThrottle.Validators = append(dcpFlowControlThrottle.Validators,
 		int64validator.Between(capellaschema.ReplicationDCPFlowControlThrottleMin, capellaschema.ReplicationDCPFlowControlThrottleMax))
-	dcpFlowControlThrottle.PlanModifiers = []planmodifier.Int64{custom_plan_modifiers.UseStateValueUnlessConfiguredInt64()}
 	capellaschema.AddAttr(attrs, "dcp_flow_control_throttle", replicationBuilder, dcpFlowControlThrottle)
 	dcpFlowControlThrottle.MarkdownDescription = capellaschema.ReplicationDCPFlowControlThrottleDescription
 
-	componentEventsChanLength := int64Attribute(optional, computed)
+	componentEventsChanLength := int64Attribute(optional, computed, useStateForUnknown)
 	componentEventsChanLength.Validators = append(componentEventsChanLength.Validators,
 		int64validator.Between(capellaschema.ReplicationComponentEventsChanLengthMin, capellaschema.ReplicationComponentEventsChanLengthMax))
-	componentEventsChanLength.PlanModifiers = []planmodifier.Int64{custom_plan_modifiers.UseStateValueUnlessConfiguredInt64()}
 	capellaschema.AddAttr(attrs, "component_events_chan_length", replicationBuilder, componentEventsChanLength)
 	componentEventsChanLength.MarkdownDescription = capellaschema.ReplicationComponentEventsChanLengthDescription
 

@@ -14,6 +14,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/objectplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -2022,7 +2023,7 @@ func TestReplicationSchemaMemoryThrottler(t *testing.T) {
 			// A value that is not configured keeps the state value, null included: the API returns none on a
 			// source older than Couchbase Server 8.5.
 			require.Len(t, attribute.PlanModifiers, 1)
-			assert.Equal(t, custom_plan_modifiers.UseStateValueUnlessConfiguredInt64().Description(t.Context()),
+			assert.Equal(t, int64planmodifier.UseStateForUnknown().Description(t.Context()),
 				attribute.PlanModifiers[0].Description(t.Context()))
 
 			validate := func(value int64) bool {
@@ -2134,10 +2135,10 @@ func TestUpdateReplicationRequestMemoryThrottler(t *testing.T) {
 	}
 }
 
-// TestReplicationMemoryThrottlerPlanKeepsNullState covers a source older than Couchbase Server 8.5,
-// whose API returns neither value. With both null in state and not configured, the plan keeps them null,
-// so an update to another attribute does not show them as changing.
-func TestReplicationMemoryThrottlerPlanKeepsNullState(t *testing.T) {
+// TestReplicationMemoryThrottlerPlanWithNullState covers values that are null in state, as on a source older
+// than Couchbase Server 8.5. An update leaves them unknown in the plan, because the API returns values once
+// the source is on 8.5. The request still does not send them.
+func TestReplicationMemoryThrottlerPlanWithNullState(t *testing.T) {
 	ctx := context.Background()
 	stateModel := testReplicationStateModel(t)
 	stateModel.Status = types.StringValue("running")
@@ -2162,6 +2163,16 @@ func TestReplicationMemoryThrottlerPlanKeepsNullState(t *testing.T) {
 			req.PlanValue = resp.PlanValue
 		}
 		assertNoDiags(t, resp.Diagnostics)
-		assert.True(t, resp.PlanValue.IsNull(), "%s: got %s, want the null state value", name, resp.PlanValue)
+		assert.True(t, resp.PlanValue.IsUnknown(), "%s: got %s, want unknown: the API may return a value", name, resp.PlanValue)
 	}
+
+	plan := stateModel
+	plan.Priority = types.StringValue("low")
+	plan.DcpFlowControlThrottle = types.Int64Unknown()
+	plan.ComponentEventsChanLength = types.Int64Unknown()
+
+	got, err := updateReplicationRequest(ctx, plan, stateModel)
+	require.NoError(t, err)
+	assert.Nil(t, got.DcpFlowControlThrottle)
+	assert.Nil(t, got.ComponentEventsChanLength)
 }
