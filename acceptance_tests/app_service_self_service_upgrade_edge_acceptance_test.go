@@ -23,10 +23,7 @@ import (
 func TestAccAppServiceSelfServiceUpgradeInvalidInputs(t *testing.T) {
 	skipUnlessAcceptance(t)
 	fx := ssuFixture()
-	versions, err := listAvailableSelfServiceUpgradeVersions(context.Background())
-	if err != nil {
-		t.Fatalf("could not list the available versions of app service %s: %v", fx.AppServiceId, err)
-	}
+	versions := availableSelfServiceUpgradeVersionsOrSkip(t)
 	if len(versions) == 0 {
 		t.Skip("no self-service upgrade version is available for app service " + fx.AppServiceId)
 	}
@@ -69,10 +66,7 @@ func TestAccAppServiceSelfServiceUpgradeInvalidInputs(t *testing.T) {
 func TestAccAppServiceSelfServiceUpgradeDrift(t *testing.T) {
 	skipUnlessAcceptance(t)
 	fx := ssuFixture()
-	versions, err := listAvailableSelfServiceUpgradeVersions(context.Background())
-	if err != nil {
-		t.Fatalf("could not list the available versions of app service %s: %v", fx.AppServiceId, err)
-	}
+	versions := availableSelfServiceUpgradeVersionsOrSkip(t)
 	if len(versions) == 0 {
 		t.Skip("no self-service upgrade version is available for app service " + fx.AppServiceId)
 	}

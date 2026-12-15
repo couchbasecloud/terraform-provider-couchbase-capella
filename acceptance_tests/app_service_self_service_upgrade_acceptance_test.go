@@ -25,10 +25,7 @@ func TestAccDatasourceAppServiceSelfServiceUpgradeAvailableVersions(t *testing.T
 	dataSourceName := randomStringWithPrefix("tf_acc_app_service_self_service_upgrade_available_versions_")
 	dataSourceReference := "data.couchbase-capella_app_service_self_service_upgrade_available_versions." + dataSourceName
 
-	versions, err := listAvailableSelfServiceUpgradeVersions(context.Background())
-	if err != nil {
-		t.Fatalf("could not list the available versions of app service %s: %v", ssuFixture().AppServiceId, err)
-	}
+	versions := availableSelfServiceUpgradeVersionsOrSkip(t)
 	versionIds := make([]string, 0, len(versions))
 	for _, v := range versions {
 		versionIds = append(versionIds, v.Id)
@@ -97,10 +94,7 @@ func TestAccDatasourceAppServiceSelfServiceUpgrades(t *testing.T) {
 // same App Service, which would include this upgrade.
 func TestAccAppServiceSelfServiceUpgradeResource(t *testing.T) {
 	skipUnlessAcceptance(t)
-	versions, err := listAvailableSelfServiceUpgradeVersions(context.Background())
-	if err != nil {
-		t.Fatalf("could not list the available versions of app service %s: %v", ssuFixture().AppServiceId, err)
-	}
+	versions := availableSelfServiceUpgradeVersionsOrSkip(t)
 	if len(versions) == 0 {
 		t.Skip("no self-service upgrade version is available for app service " + ssuFixture().AppServiceId)
 	}
@@ -179,10 +173,7 @@ func TestAccAppServiceSelfServiceUpgrade_AV_153989(t *testing.T) {
 	// acceptance-test gate itself.
 	skipUnlessAcceptance(t)
 
-	versions, err := listAvailableSelfServiceUpgradeVersions(context.Background())
-	if err != nil {
-		t.Fatalf("could not list the available versions of app service %s: %v", ssuFixture().AppServiceId, err)
-	}
+	versions := availableSelfServiceUpgradeVersionsOrSkip(t)
 	if len(versions) == 0 {
 		t.Skip("no self-service upgrade version is available for app service " + ssuFixture().AppServiceId)
 	}
@@ -247,10 +238,7 @@ func TestAccAppServiceSelfServiceUpgrade_AV_153989(t *testing.T) {
 func TestAccAppServiceSelfServiceUpgradeVersionIdInPlace(t *testing.T) {
 	skipUnlessAcceptance(t)
 
-	versions, err := listAvailableSelfServiceUpgradeVersions(context.Background())
-	if err != nil {
-		t.Fatalf("could not list the available versions of app service %s: %v", ssuFixture().AppServiceId, err)
-	}
+	versions := availableSelfServiceUpgradeVersionsOrSkip(t)
 	if len(versions) < 2 {
 		t.Skipf("app service %s has %d available self-service upgrade versions, need 2", ssuFixture().AppServiceId, len(versions))
 	}

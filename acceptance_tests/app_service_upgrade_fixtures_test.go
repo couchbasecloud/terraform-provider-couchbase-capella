@@ -15,6 +15,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 
 	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/api"
+	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/api/appservice_self_service_upgrade"
 )
 
 // The self-service upgrade and maintenance schedule tests need App Services that are behind the
@@ -184,4 +185,25 @@ func retryableAPIError(err error) bool {
 		return true
 	}
 	return apiErr.HttpStatusCode == http.StatusTooManyRequests || apiErr.HttpStatusCode >= http.StatusInternalServerError
+}
+
+// availableSelfServiceUpgradeVersionsOrSkip lists the versions the self-service upgrade fixture can
+// upgrade to. On the shared App Service a 403 or 404 means the organization or environment does
+// not offer self-service upgrades, which only the internal setup of the dedicated fixtures turns on,
+// so the test skips. On the dedicated fixtures any error fails the test, because setup enabled them.
+func availableSelfServiceUpgradeVersionsOrSkip(t *testing.T) []appservice_self_service_upgrade.AvailableVersion {
+	t.Helper()
+	fx := ssuFixture()
+	versions, err := listAvailableSelfServiceUpgradeVersions(context.Background())
+	if err == nil {
+		return versions
+	}
+	var apiErr *api.Error
+	if !fx.Dedicated && errors.As(err, &apiErr) &&
+		(apiErr.HttpStatusCode == http.StatusForbidden || apiErr.HttpStatusCode == http.StatusNotFound) {
+		t.Skipf("self-service upgrades are not available for the shared app service %s (HTTP %d); "+
+			"set the ACC_SSU_* fixture variables to run this test", fx.AppServiceId, apiErr.HttpStatusCode)
+	}
+	t.Fatalf("could not list the available versions of app service %s: %v", fx.AppServiceId, err)
+	return nil
 }

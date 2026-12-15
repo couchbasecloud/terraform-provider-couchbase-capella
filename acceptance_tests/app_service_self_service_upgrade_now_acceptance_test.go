@@ -33,10 +33,7 @@ func TestAccAppServiceSelfServiceUpgradeNow(t *testing.T) {
 		t.Skipf("needs the dedicated out-of-date App Service exported as %s: this test really upgrades it", envSelfServiceUpgradeAppServiceId)
 	}
 
-	versions, err := listAvailableSelfServiceUpgradeVersions(context.Background())
-	if err != nil {
-		t.Fatalf("could not list the available versions of app service %s: %v", fixture.AppServiceId, err)
-	}
+	versions := availableSelfServiceUpgradeVersionsOrSkip(t)
 	if len(versions) < 2 {
 		t.Skipf("app service %s has %d available self-service upgrade versions, need 2", fixture.AppServiceId, len(versions))
 	}

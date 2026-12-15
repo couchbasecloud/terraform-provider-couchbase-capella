@@ -190,10 +190,7 @@ func TestAccAppServiceMaintenanceScheduleSelfServiceUpgradeRecord(t *testing.T) 
 	skipUnlessAcceptance(t)
 	ctx := context.Background()
 	fx := ssuFixture()
-	versions, err := listAvailableSelfServiceUpgradeVersions(ctx)
-	if err != nil {
-		t.Fatalf("could not list the available versions of app service %s: %v", fx.AppServiceId, err)
-	}
+	versions := availableSelfServiceUpgradeVersionsOrSkip(t)
 	if len(versions) == 0 {
 		t.Skip("no self-service upgrade version is available for app service " + fx.AppServiceId)
 	}
