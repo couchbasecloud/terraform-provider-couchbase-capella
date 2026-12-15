@@ -83,7 +83,9 @@ resource "couchbase-capella_replication" "forward_local_only_replication" {
 }
 
 # The key expression also applies to deletions and expirations, so only those of documents whose key
-# starts with "airline_" are replicated. Each flag needs its document exclude option set to true.
+# starts with "airline_" are replicated. Each flag needs its document exclude option set to true, and
+# Couchbase Server 7.6.10 or a later 7.6 release, or 8.0.1 or later, on the source cluster and on the
+# target cluster of a twoWay replication. An older cluster gets a 412 error at apply.
 resource "couchbase-capella_replication" "key_filter_replication" {
   organization_id = "ffffffff-aaaa-1414-eeee-000000000000"
   project_id      = "ffffffff-aaaa-1414-eeee-000000000000"

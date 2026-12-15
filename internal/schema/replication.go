@@ -68,6 +68,15 @@ const (
 	ReplicationDocumentExcludeOptionsDescription = "\n - The kinds of document change that are not replicated."
 	ReplicationExpressionsDescription            = "\n - The filter expression. Only documents that match it are replicated."
 
+	ReplicationApplyToDeletionsDescription = "\n - When true, `reg_ex` also applies to deletions, so a deletion is replicated only when " +
+		"its document key matches `reg_ex`. It needs `document_exclude_options.deletion` set to true" + replicationApplyToRequirements
+	ReplicationApplyToExpirationsDescription = "\n - When true, `reg_ex` also applies to expirations, so an expiration is replicated only when " +
+		"its document key matches `reg_ex`. It needs `document_exclude_options.expiration` set to true" + replicationApplyToRequirements
+	replicationApplyToRequirements = " and a `reg_ex` that uses only the document key: `META().id` comparisons (=, <, <=, >, >=), " +
+		"`REGEXP_CONTAINS(META().id, \"pattern\")`, their NOT forms, and AND and OR, without parentheses. It needs Couchbase Server " +
+		"7.6.10 or a later 7.6 release, or 8.0.1 or later, on the source cluster, and on the target cluster of a `twoWay` " +
+		"replication. On an older cluster, true fails with a 412 error at apply. It defaults to false."
+
 	ReplicationSourceDetailsDescription = "\n - Details of the source of the replication, as returned by the API."
 	ReplicationTargetDetailsDescription = "\n - Details of the target of the replication, as returned by the API."
 
@@ -444,6 +453,9 @@ func newDocumentExcludeOptions(
 	return nil
 }
 
+// newFilterExpressions builds the expressions state. A key filter flag that GET does not return is false.
+// That happens only on a Couchbase Server that does not have the flags, and the API refuses to set them
+// there with a 412, so a flag that was sent as true always reads back.
 func newFilterExpressions(
 	expressions *replicationapi.FilterExpressions,
 	prior *ReplicationFilterExpressions,

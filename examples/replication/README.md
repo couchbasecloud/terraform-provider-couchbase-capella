@@ -69,7 +69,7 @@ filter = {
 
 - `apply_to_deletions` needs `document_exclude_options.deletion = true`, and `apply_to_expirations` needs `document_exclude_options.expiration = true`. Terraform checks this at plan time.
 - The expression may use the document key only: `META().id` comparisons, `REGEXP_CONTAINS(META().id, "pattern")`, their `NOT` forms, and `AND` and `OR`. The API rejects any other expression.
-- It needs Couchbase Server 7.6.10 or a later 7.6 release, 8.0.1 or a later 8.0 release, or 8.5.0 or later.
+- It needs Couchbase Server 7.6.10 or a later 7.6 release, or 8.0.1 or later, on the source cluster and on the target cluster of a `twoWay` replication. On an older cluster the API refuses the request with a 412 error at apply when either flag is true. Older Servers would otherwise ignore the flags and still drop every deletion or expiration.
 
 # Example Walkthrough
 

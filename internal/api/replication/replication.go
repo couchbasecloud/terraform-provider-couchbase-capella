@@ -101,8 +101,9 @@ type FilterExpressions struct {
 	SkipRestream bool `json:"skipRestream"`
 
 	// ApplyToDeletions and ApplyToExpirations also apply RegEx to deletions or expirations. Each
-	// needs the matching DocumentExcludeOptions flag set to true. GET omits them when Couchbase
-	// Server does not report them.
+	// needs the matching DocumentExcludeOptions flag set to true, and Couchbase Server 7.6.10 or a later
+	// 7.6 release, or 8.0.1 or later, on the source and on the target of a twoWay replication. An older
+	// cluster gets a 412 when either is true. GET omits them when Couchbase Server does not report them.
 	ApplyToDeletions   *bool `json:"applyToDeletions,omitempty"`
 	ApplyToExpirations *bool `json:"applyToExpirations,omitempty"`
 }
