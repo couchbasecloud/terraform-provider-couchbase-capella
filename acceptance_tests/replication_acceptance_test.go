@@ -625,7 +625,8 @@ func TestAccReplicationResourceConflictLogging(t *testing.T) {
 
 // TestAccReplicationResourceMemoryThrottler creates a replication with both memory throttler settings,
 // reads them through the data source, imports it, checks that leaving them out of the config keeps the
-// stored values, and changes them. It needs Couchbase Server 8.5 or later.
+// stored values, also when another attribute is updated, and changes them. It needs Couchbase Server 8.5
+// or later.
 func TestAccReplicationResourceMemoryThrottler(t *testing.T) {
 	requireMemoryThrottlerServerVersion(t)
 	requireReplicationAnchor(t)
@@ -675,6 +676,19 @@ func TestAccReplicationResourceMemoryThrottler(t *testing.T) {
 					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
 				},
 				Check: checkValues("50", "5000", true),
+			},
+			{
+				// An update that leaves both out keeps the stored values.
+				Config: testAccReplicationConfig(buckets, "  priority = \"low\"") + testAccReplicationDataSourceConfig(),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(testAccReplicationReference, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(testAccReplicationReference, "priority", "low"),
+					checkValues("50", "5000", true),
+				),
 			},
 			{
 				Config: testAccReplicationConfig(buckets, fmt.Sprintf(replicationMemoryThrottler, 100, 10000)) +
@@ -1040,7 +1054,6 @@ func testAccPreConfigWaitForReplicationClusters(t *testing.T) func() {
 	}
 }
 
-// requireConflictLoggingServerVersion skips the test when the clusters are older than Couchbase Server 8.0.
 // requireMemoryThrottlerServerVersion skips a test below Couchbase Server 8.5, which the memory
 // throttler settings need.
 func requireMemoryThrottlerServerVersion(t *testing.T) {
@@ -1053,6 +1066,7 @@ func requireMemoryThrottlerServerVersion(t *testing.T) {
 	}
 }
 
+// requireConflictLoggingServerVersion skips the test when the clusters are older than Couchbase Server 8.0.
 func requireConflictLoggingServerVersion(t *testing.T) {
 	t.Helper()
 	major, _, _ := strings.Cut(globalServerVersion, ".")
