@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework-timetypes/timetypes"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -271,6 +273,52 @@ func TestRecipientsUniqueIgnoringCase(t *testing.T) {
 			assert.Equal(t, tt.wantError, resp.Diagnostics.HasError())
 		})
 	}
+}
+
+// Capella stores a mute sent under an alias under the alert identifier, so a muted_alerts key
+// that is not an identifier must be refused at plan time (AV-156021).
+func TestConfigurableAlertIdentifier(t *testing.T) {
+	ctx := context.Background()
+	validate := func(name string) diag.Diagnostics {
+		resp := &validator.StringResponse{}
+		configurableAlertIdentifier{}.ValidateString(ctx, validator.StringRequest{Path: path.Root("muted_alerts"), ConfigValue: types.StringValue(name)}, resp)
+		return resp.Diagnostics
+	}
+
+	t.Run("every configurable identifier is accepted", func(t *testing.T) {
+		for _, name := range configurableAlertIdentifiers {
+			assert.False(t, validate(name).HasError(), name)
+		}
+	})
+
+	t.Run("a known alias names the identifier to use", func(t *testing.T) {
+		for alias, identifier := range alertAliases {
+			diags := validate(alias)
+			require.True(t, diags.HasError(), alias)
+			assert.Contains(t, diags.Errors()[0].Detail(), "not a configurable alert identifier")
+			assert.Contains(t, diags.Errors()[0].Detail(), "use "+identifier)
+		}
+	})
+
+	t.Run("an unknown name or another spelling lists the identifiers", func(t *testing.T) {
+		for _, name := range []string{"CNGAuthenticationCheck", "CPU_USAGE_HIGH", "cbhardoutofmemoryerrors"} {
+			diags := validate(name)
+			require.True(t, diags.HasError(), name)
+			assert.Contains(t, diags.Errors()[0].Detail(), "Use one of: cpu_usage_high,")
+		}
+	})
+
+	t.Run("the muted_alerts keys are validated at every level", func(t *testing.T) {
+		keys := types.MapValueMust(types.StringType, map[string]attr.Value{"CPUUsageHighWarning": types.StringValue("")})
+		for _, s := range []schema.Schema{OrganizationAlertConfigurationSchema(), ProjectAlertConfigurationSchema(), ClusterAlertConfigurationSchema()} {
+			mutedAlerts, ok := s.Attributes["muted_alerts"].(*schema.MapNestedAttribute)
+			require.True(t, ok)
+			require.Len(t, mutedAlerts.Validators, 1)
+			resp := &validator.MapResponse{}
+			mutedAlerts.Validators[0].ValidateMap(ctx, validator.MapRequest{Path: path.Root("muted_alerts"), ConfigValue: keys}, resp)
+			assert.True(t, resp.Diagnostics.HasError())
+		}
+	})
 }
 
 // When Capella already has the planned addresses, nothing is sent and state is built from the
