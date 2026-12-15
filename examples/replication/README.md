@@ -51,7 +51,7 @@ conflict_logging = {
 }
 ```
 
-- They need Couchbase Server 8.0.4 or later on the source cluster, and on the target cluster of a `twoWay` replication. Otherwise the create or update fails with a 412 error.
+- Values above 0 need Couchbase Server 8.0.3 or later on the source cluster, and on the target cluster of a `twoWay` replication. On an older cluster the create or update fails with a 412 error at apply.
 - Set both to 0, or both to a value above 0. Set them together: Terraform rejects one without the other at plan time.
 - They take effect only while conflict logging is enabled.
 - A value that is not set keeps its current value. Removing the `conflict_logging` block also keeps both values. To stop pausing, set both to 0.

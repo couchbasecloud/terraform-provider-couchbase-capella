@@ -93,6 +93,13 @@ const (
 	ReplicationConflictLoggingCollectionDescription = "\n - The default log collection, as `scope.collection`. It can be empty only when `disabled` is true."
 	ReplicationLoggingRulesDescription              = "\n - Log targets for a source scope or `scope.collection`. A rule with `bucket` and `collection` " +
 		"logs there, `{}` logs to the default, and `null` does not log."
+	ReplicationPauseThresholdDescription = "\n - The number of conflicts that one source cluster node can see within " +
+		"`monitor_duration_in_seconds` before the replication is paused. 0 turns the check off. The maximum is 2147483647. It takes effect only while conflict " +
+		"logging is enabled. A paused replication stays paused until it is resumed, for example with " +
+		"`couchbase-capella_replication_activation_status`. Set it with `monitor_duration_in_seconds`. A value above 0 needs " +
+		"Couchbase Server 8.0.3 or later on the source cluster, and on the target cluster of a `twoWay` replication."
+	ReplicationMonitorDurationDescription = "\n - The window, in seconds, over which conflicts are counted against `pause_threshold`. " +
+		"0 turns the check off. The maximum is 2592000. It takes effect only while conflict logging is enabled. Set it with `pause_threshold`."
 	ReplicationLoggingRuleBucketDescription     = "\n - The ID of the log bucket for this rule. Set it with `collection`."
 	ReplicationLoggingRuleCollectionDescription = "\n - The log collection for this rule, as `scope.collection`. Set it with `bucket`."
 

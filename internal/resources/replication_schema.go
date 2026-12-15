@@ -12,6 +12,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 
+	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/resources/custom_plan_modifiers"
 	capellaschema "github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/schema"
 )
 
@@ -204,10 +205,15 @@ func conflictLoggingAttribute() *schema.SingleNestedAttribute {
 	loggingRules.MarkdownDescription = capellaschema.ReplicationLoggingRulesDescription
 
 	// The API keeps the stored pause values when a request leaves them out, so a value that is not
-	// configured is the one in state.
-	capellaschema.AddAttr(conflictLoggingAttrs, "pause_threshold", replicationBuilder, int64Attribute(optional, computed, useStateForUnknown))
-	capellaschema.AddAttr(conflictLoggingAttrs, "monitor_duration_in_seconds", replicationBuilder,
-		int64Attribute(optional, computed, useStateForUnknown))
+	// configured is the one in state, null included: a cluster without the setting returns no values.
+	pauseThreshold := int64Attribute(optional, computed)
+	pauseThreshold.PlanModifiers = []planmodifier.Int64{custom_plan_modifiers.UseStateValueUnlessConfiguredInt64()}
+	capellaschema.AddAttr(conflictLoggingAttrs, "pause_threshold", replicationBuilder, pauseThreshold)
+	pauseThreshold.MarkdownDescription = capellaschema.ReplicationPauseThresholdDescription
+	monitorDuration := int64Attribute(optional, computed)
+	monitorDuration.PlanModifiers = []planmodifier.Int64{custom_plan_modifiers.UseStateValueUnlessConfiguredInt64()}
+	capellaschema.AddAttr(conflictLoggingAttrs, "monitor_duration_in_seconds", replicationBuilder, monitorDuration)
+	monitorDuration.MarkdownDescription = capellaschema.ReplicationMonitorDurationDescription
 
 	return &schema.SingleNestedAttribute{
 		Optional:   true,

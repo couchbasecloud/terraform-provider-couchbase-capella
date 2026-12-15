@@ -625,7 +625,7 @@ func TestAccReplicationResourceConflictLogging(t *testing.T) {
 // TestAccReplicationResourceConflictLoggingPause sets the conflict pause values, reads them through the
 // data source, imports, and checks that the stored values are kept when the config leaves them out and
 // when conflict_logging is removed and added back without them. It then turns pausing off with 0 and 0.
-// It needs Couchbase Server 8.0.4 or later.
+// It needs Couchbase Server 8.0.3 or later.
 func TestAccReplicationResourceConflictLoggingPause(t *testing.T) {
 	requireConflictLoggingPauseServerVersion(t)
 	requireReplicationAnchor(t)
@@ -972,13 +972,13 @@ func requireConflictLoggingServerVersion(t *testing.T) {
 }
 
 // requireConflictLoggingPauseServerVersion skips a test below Couchbase Server 8.0. The pause values
-// need 8.0.4 or later, but TF_VAR_server_version has no patch level, so an 8.0 cluster older than
-// 8.0.4 fails the test instead of skipping it.
+// need 8.0.3 or later, but TF_VAR_server_version has no patch level, so an 8.0 cluster older than
+// 8.0.3 fails the test instead of skipping it.
 func requireConflictLoggingPauseServerVersion(t *testing.T) {
 	t.Helper()
 	major, _, _ := strings.Cut(globalServerVersion, ".")
 	if version, err := strconv.Atoi(major); err != nil || version < 8 {
-		t.Skipf("conflict logging pause needs Couchbase Server 8.0.4 or later, and TF_VAR_server_version is %q", globalServerVersion)
+		t.Skipf("conflict logging pause needs Couchbase Server 8.0.3 or later, and TF_VAR_server_version is %q", globalServerVersion)
 	}
 }
 

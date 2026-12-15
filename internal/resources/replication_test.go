@@ -11,10 +11,11 @@ import (
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/objectplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -22,6 +23,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/resources/custom_plan_modifiers"
 	providerschema "github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/schema"
 )
 
@@ -494,9 +496,61 @@ func TestReplicationSchemaKeepsUnconfiguredPauseValues(t *testing.T) {
 		require.True(t, ok, "%s is %T, want *schema.Int64Attribute", name, conflictLogging.Attributes[name])
 		assert.True(t, attribute.Optional && attribute.Computed, "%s must be optional and computed", name)
 		require.Len(t, attribute.PlanModifiers, 1)
-		assert.Equal(t, int64planmodifier.UseStateForUnknown().Description(t.Context()),
+		assert.Equal(t, custom_plan_modifiers.UseStateValueUnlessConfiguredInt64().Description(t.Context()),
 			attribute.PlanModifiers[0].Description(t.Context()))
 	}
+}
+
+// TestReplicationUpdateKeepsNullPauseValues covers a replication whose API returns no pause values, so
+// they are null in state. When only priority changes, the plan keeps them null and the update request
+// does not send conflict logging again.
+func TestReplicationUpdateKeepsNullPauseValues(t *testing.T) {
+	ctx := context.Background()
+
+	stateModel := testReplicationRequestModel(t)
+	stateModel.OrganizationId = types.StringValue(testOrgID)
+	stateModel.ProjectId = types.StringValue(testProjectID)
+	stateModel.ClusterId = types.StringValue(testClusterID)
+	stateModel.Id = types.StringValue(testReplicationID)
+	stateModel.SourceDetails = types.ObjectNull(providerschema.ReplicationSourceDetailsAttributeTypes())
+	stateModel.TargetDetails = types.ObjectNull(providerschema.ReplicationTargetDetailsAttributeTypes())
+	stateModel.Audit = types.ObjectNull(providerschema.ReplicationAudit{}.AttributeTypes())
+	stateModel.ConflictLogging = testConflictLoggingWithPause(types.Int64Null(), types.Int64Null())
+	state := replicationStateFrom(t, ctx, stateModel)
+
+	conflictLogging, ok := ReplicationSchema().Attributes["conflict_logging"].(*schema.SingleNestedAttribute)
+	require.True(t, ok)
+
+	for _, name := range []string{"pause_threshold", "monitor_duration_in_seconds"} {
+		attribute, ok := conflictLogging.Attributes[name].(*schema.Int64Attribute)
+		require.True(t, ok)
+
+		// What the framework passes for an unconfigured Optional and Computed value in an update plan.
+		req := planmodifier.Int64Request{
+			Path:        path.Root("conflict_logging").AtName(name),
+			State:       state,
+			StateValue:  types.Int64Null(),
+			ConfigValue: types.Int64Null(),
+			PlanValue:   types.Int64Unknown(),
+		}
+		resp := planmodifier.Int64Response{PlanValue: req.PlanValue}
+		for _, modifier := range attribute.PlanModifiers {
+			modifier.PlanModifyInt64(ctx, req, &resp)
+			req.PlanValue = resp.PlanValue
+		}
+		assertNoDiags(t, resp.Diagnostics)
+		assert.True(t, resp.PlanValue.IsNull(), "%s: got %s, want the null state value", name, resp.PlanValue)
+	}
+
+	plan := stateModel
+	plan.Priority = types.StringValue("low")
+	plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Null(), types.Int64Null())
+
+	got, err := updateReplicationRequest(ctx, plan, stateModel)
+	require.NoError(t, err)
+	body, err := json.Marshal(got)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"priority": "low", "networkUsageLimit": 0}`, string(body))
 }
 
 func TestReplicationSchemaRegExRejectsBlank(t *testing.T) {
