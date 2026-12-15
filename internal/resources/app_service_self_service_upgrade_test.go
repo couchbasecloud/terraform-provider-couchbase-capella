@@ -83,6 +83,14 @@ func (f *fakeUpgradeServer) calls() []string {
 	return append([]string(nil), f.methods...)
 }
 
+// bodiesOf returns the bodies received for method. A request from a timed-out poll can still be in
+// flight when the test inspects them, so they are read under the lock.
+func (f *fakeUpgradeServer) bodiesOf(method string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.bodies[method]...)
+}
+
 func newTestSelfServiceUpgrade(t *testing.T, responses map[string][]scriptedResponse) (*AppServiceSelfServiceUpgrade, *fakeUpgradeServer) {
 	t.Helper()
 	fake := &fakeUpgradeServer{responses: responses, bodies: map[string][]string{}}
@@ -410,8 +418,8 @@ func TestAppServiceSelfServiceUpgradeCreate(t *testing.T) {
 
 			resp := runSelfServiceUpgradeCreate(t, r, testSelfServiceUpgradePlan(tt.queueAt))
 
-			require.Len(t, fake.bodies[http.MethodPost], 1)
-			assert.JSONEq(t, tt.expectedPost, fake.bodies[http.MethodPost][0])
+			require.Len(t, fake.bodiesOf(http.MethodPost), 1)
+			assert.JSONEq(t, tt.expectedPost, fake.bodiesOf(http.MethodPost)[0])
 
 			var got providerschema.AppServiceSelfServiceUpgrade
 			require.False(t, resp.State.Get(context.Background(), &got).HasError())
@@ -552,8 +560,8 @@ func TestAppServiceSelfServiceUpgradeUpdate(t *testing.T) {
 			r.Update(ctx, resource.UpdateRequest{Plan: plan, State: state}, resp)
 
 			assert.Equal(t, tt.expectedCalls, fake.calls())
-			require.Len(t, fake.bodies[http.MethodPut], 1)
-			assert.JSONEq(t, `{"versionId":"3.2.0","queueAt":"2026-08-24T02:30:00Z"}`, fake.bodies[http.MethodPut][0])
+			require.Len(t, fake.bodiesOf(http.MethodPut), 1)
+			assert.JSONEq(t, `{"versionId":"3.2.0","queueAt":"2026-08-24T02:30:00Z"}`, fake.bodiesOf(http.MethodPut)[0])
 			require.Equal(t, tt.expectError, resp.Diagnostics.HasError(), resp.Diagnostics)
 			var got providerschema.AppServiceSelfServiceUpgrade
 			require.False(t, resp.State.Get(ctx, &got).HasError())

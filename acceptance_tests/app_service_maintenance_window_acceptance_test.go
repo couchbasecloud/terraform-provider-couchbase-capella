@@ -16,6 +16,7 @@ import (
 // TestAccAppServiceMaintenanceWindow runs serially: an App Service has at most one window,
 // so every step works against the same singleton on the shared App Service.
 func TestAccAppServiceMaintenanceWindow(t *testing.T) {
+	skipWithoutMaintenanceAppService(t)
 	resourceName := randomStringWithPrefix("tf_acc_app_service_maintenance_window_")
 	resourceReference := "couchbase-capella_app_service_maintenance_window." + resourceName
 	dataSourceReference := "data.couchbase-capella_app_service_maintenance_window." + resourceName
@@ -24,7 +25,7 @@ func TestAccAppServiceMaintenanceWindow(t *testing.T) {
 		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
 		PreCheck: func() {
 			if err := deleteAppServiceMaintenanceWindow(context.Background()); err != nil {
-				t.Fatalf("could not clear the maintenance window of app service %s: %s", globalAppServiceId, err)
+				t.Fatalf("could not clear the maintenance window of app service %s: %s", maintenanceFixture().AppServiceId, err)
 			}
 		},
 		Steps: []resource.TestStep{
@@ -32,9 +33,9 @@ func TestAccAppServiceMaintenanceWindow(t *testing.T) {
 				Config: globalProviderBlock + testAccAppServiceMaintenanceWindowResourceConfig(resourceName, "sunday", 2, 30),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(resourceReference, "organization_id", globalOrgId),
-					resource.TestCheckResourceAttr(resourceReference, "project_id", globalProjectId),
-					resource.TestCheckResourceAttr(resourceReference, "cluster_id", globalClusterId),
-					resource.TestCheckResourceAttr(resourceReference, "app_service_id", globalAppServiceId),
+					resource.TestCheckResourceAttr(resourceReference, "project_id", maintenanceFixture().ProjectId),
+					resource.TestCheckResourceAttr(resourceReference, "cluster_id", maintenanceFixture().ClusterId),
+					resource.TestCheckResourceAttr(resourceReference, "app_service_id", maintenanceFixture().AppServiceId),
 					resource.TestCheckResourceAttr(resourceReference, "preferred_day", "sunday"),
 					resource.TestCheckResourceAttr(resourceReference, "preferred_hour", "2"),
 					resource.TestCheckResourceAttr(resourceReference, "preferred_minute", "30"),
@@ -121,7 +122,7 @@ resource "couchbase-capella_app_service_maintenance_window" "%[1]s" {
   preferred_hour   = %[7]d
   preferred_minute = %[8]d
 }
-`, resourceName, globalOrgId, globalProjectId, globalClusterId, globalAppServiceId, day, hour, minute)
+`, resourceName, globalOrgId, maintenanceFixture().ProjectId, maintenanceFixture().ClusterId, maintenanceFixture().AppServiceId, day, hour, minute)
 }
 
 // testAccAppServiceMaintenanceWindowDataSourceConfig reads the window after dependsOn, when given,
@@ -138,18 +139,18 @@ data "couchbase-capella_app_service_maintenance_window" "%[1]s" {
   cluster_id       = "%[4]s"
   app_service_id   = "%[5]s"
 %[6]s}
-`, dataSourceName, globalOrgId, globalProjectId, globalClusterId, globalAppServiceId, dependsOnLine)
+`, dataSourceName, globalOrgId, maintenanceFixture().ProjectId, maintenanceFixture().ClusterId, maintenanceFixture().AppServiceId, dependsOnLine)
 }
 
 func appServiceMaintenanceWindowImportId() string {
 	return fmt.Sprintf("organization_id=%s,project_id=%s,cluster_id=%s,app_service_id=%s",
-		globalOrgId, globalProjectId, globalClusterId, globalAppServiceId)
+		globalOrgId, maintenanceFixture().ProjectId, maintenanceFixture().ClusterId, maintenanceFixture().AppServiceId)
 }
 
 // deleteAppServiceMaintenanceWindow clears any window already set on the shared App Service.
 func deleteAppServiceMaintenanceWindow(ctx context.Context) error {
 	url := fmt.Sprintf("%s/v4/organizations/%s/projects/%s/clusters/%s/appservices/%s/maintenanceWindow",
-		globalHost, globalOrgId, globalProjectId, globalClusterId, globalAppServiceId)
+		globalHost, globalOrgId, maintenanceFixture().ProjectId, maintenanceFixture().ClusterId, maintenanceFixture().AppServiceId)
 	cfg := api.EndpointCfg{Url: url, Method: http.MethodDelete, SuccessStatus: http.StatusNoContent}
 	_, err := globalClient.ExecuteWithRetry(ctx, cfg, nil, globalToken, nil)
 	var apiErr *api.Error
