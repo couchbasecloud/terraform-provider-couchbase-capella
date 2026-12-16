@@ -88,8 +88,8 @@ resource "couchbase-capella_replication" "mobile_replication" {
 }
 
 # Forward local only sends only the changes made on the source bucket. Use it only in a full mesh of
-# active-active replications with the same filters on every replication, or the buckets in the topology
-# can become inconsistent. It needs Couchbase Server 8.0.3 or later on the source cluster, and on the
+# active-active replications with the same filters on every replication, or it can cause data loss.
+# It needs Couchbase Server 8.0.3 or later on the source cluster, and on the
 # target cluster of a twoWay replication, and cross cluster versioning on both buckets, which the create
 # does not turn on. It cannot be used with mobile_sync_mode = "active".
 resource "couchbase-capella_replication" "forward_local_only_replication" {
@@ -154,7 +154,7 @@ resource "couchbase-capella_replication" "key_filter_replication" {
  - **Valid Values**: `oneWay`, `twoWay`
  - **Default**: `oneWay`
 - `filter` (Attributes) - Filter contains the replication settings which are passed to the Couchbase server API while creating a replication. (see [below for nested schema](#nestedatt--filter))
-- `forward_local_only` (Boolean) - Set to true so that the replication sends only the changes made on the source bucket, not the changes that reached it by replication from another bucket. **Warning:** use it only in a full-mesh, active-active topology where every replication in the mesh has the same filter settings. In any other topology, or with different filters, it can cause data inconsistencies between the buckets in the replication topology. It needs Couchbase Server 8.0.3 or later on the source cluster, and on the target cluster of a `twoWay` replication, and cross cluster versioning on both the source and the target bucket, which Capella does not turn on for it. On an older cluster, turning it on or changing it fails with a 412 error at apply. It cannot be used with `mobile_sync_mode = "active"`. On a `twoWay` replication it applies to both directions. It defaults to false, so removing it from the configuration turns it off.
+- `forward_local_only` (Boolean) - Set to true so that the replication sends only the changes made on the source bucket, not the changes that reached it by replication from another bucket. **Warning:** use it only in a full-mesh, active-active topology where every replication in the mesh has the same filter settings. In any other topology, or with different filters, it can cause data loss, because some changes do not reach every bucket. Turning it off again does not send the changes it skipped. It needs Couchbase Server 8.0.3 or later on the source cluster, and on the target cluster of a `twoWay` replication, and cross cluster versioning on both the source and the target bucket, which Capella does not turn on for it. On an older cluster, turning it on fails with a 412 error at apply. It cannot be used with `mobile_sync_mode = "active"`. On a `twoWay` replication it applies to both directions. It defaults to false, so removing it from the configuration turns it off.
 - `mappings` (Attributes Set) - Defines mappings from source to target scopes and collections. This field is only required if you are replicating specific scopes and collections. Note: If the collections array is empty or omitted, it implies all collections under that scope would be replicated. (see [below for nested schema](#nestedatt--mappings))
 - `mobile_sync_mode` (String) - Set to `active` so that App Services can run on both the source and the target. `active` needs cross cluster versioning on both buckets. A create with `active` turns on cross cluster versioning, which cannot be turned off. An update does not.
 - `network_usage_limit` (Number) - Network usage limit in MiB per second. 0 means unlimited. The maximum is 1000000.
