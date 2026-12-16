@@ -61,11 +61,11 @@ conflict_logging = {
 
 `replication.forward_local_only` is false in this example. When it is true, the replication sends only the changes made on the source bucket, and not the changes that reached the source bucket from another replication.
 
-**Warning:** use it only in a full mesh of active-active replications that all have the same filter settings. In any other topology, or with different filters, it can cause data inconsistencies between the buckets in the replication topology. Terraform cannot check the other replications in the mesh.
+**Warning:** use it only in a full mesh of active-active replications that all have the same filter settings. In any other topology, or with different filters, it can cause data loss, because some changes do not reach every bucket. Turning it off again does not send the changes it skipped. Terraform cannot check the other replications in the mesh.
 
 Before you set it to true:
 
-- The source cluster, and the target cluster of a `twoWay` replication, must run Couchbase Server 8.0.3 or later. On an older cluster the API refuses the request with a 412 error before it reaches Couchbase Server: a create when `forward_local_only` is true, and an update whenever Terraform sends a change to it.
+- The source cluster, and the target cluster of a `twoWay` replication, must run Couchbase Server 8.0.3 or later. On an older cluster the API refuses to turn it on, with a 412 error before the request reaches Couchbase Server.
 - Cross cluster versioning must be on for the source and target buckets, and on every other bucket in the mesh. Capella does not turn it on for `forward_local_only`. Without it, an update fails with a 412 error. A create is asynchronous, so it fails when the create job fails, and Terraform shows the job's error.
 - `mobile_sync_mode` must not be `active`. Terraform rejects the combination at plan time.
 

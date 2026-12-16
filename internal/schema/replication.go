@@ -113,10 +113,11 @@ const (
 	ReplicationForwardLocalOnlyDescription = "\n - Set to true so that the replication sends only the changes made on the source bucket, " +
 		"not the changes that reached it by replication from another bucket. **Warning:** use it only in a full-mesh, " +
 		"active-active topology where every replication in the mesh has the same filter settings. In any other topology, " +
-		"or with different filters, it can cause data inconsistencies between the buckets in the replication topology. " +
+		"or with different filters, it can cause data loss, because some changes do not reach every bucket. Turning it " +
+		"off again does not send the changes it skipped. " +
 		"It needs Couchbase Server 8.0.3 or later on the source cluster, and on the target cluster of a `twoWay` " +
 		"replication, and cross cluster versioning on both the source and the target bucket, which Capella does not turn " +
-		"on for it. On an older cluster, turning it on or changing it fails with a 412 error at apply. It cannot be used " +
+		"on for it. On an older cluster, turning it on fails with a 412 error at apply. It cannot be used " +
 		"with `mobile_sync_mode = \"active\"`. On a `twoWay` replication it applies to both directions. It defaults to " +
 		"false, so removing it from the configuration turns it off."
 	ReplicationConflictLoggingDescription = "\n - Conflict logging. It needs Couchbase Server 8.0 or later and cross cluster versioning " +

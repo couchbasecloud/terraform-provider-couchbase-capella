@@ -68,8 +68,8 @@ resource "couchbase-capella_replication" "mobile_replication" {
 }
 
 # Forward local only sends only the changes made on the source bucket. Use it only in a full mesh of
-# active-active replications with the same filters on every replication, or the buckets in the topology
-# can become inconsistent. It needs Couchbase Server 8.0.3 or later on the source cluster, and on the
+# active-active replications with the same filters on every replication, or it can cause data loss.
+# It needs Couchbase Server 8.0.3 or later on the source cluster, and on the
 # target cluster of a twoWay replication, and cross cluster versioning on both buckets, which the create
 # does not turn on. It cannot be used with mobile_sync_mode = "active".
 resource "couchbase-capella_replication" "forward_local_only_replication" {
