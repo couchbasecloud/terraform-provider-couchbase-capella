@@ -931,7 +931,7 @@ func updateReplicationRequest(ctx context.Context, plan, state providerschema.Re
 	if !conflictLoggingEqual(plan.ConflictLogging, state.ConflictLogging) {
 		request.ConflictLogging = conflictLoggingRequest(plan.ConflictLogging)
 		if request.ConflictLogging == nil {
-			// An empty object clears the configuration. It keeps the stored pause values.
+			// An empty object clears the configuration and resets the pause values to 0.
 			request.ConflictLogging = &replicationapi.ConflictLogging{}
 		} else if state.ConflictLogging != nil && conflictLoggingPauseEqual(plan.ConflictLogging, state.ConflictLogging) {
 			// An omitted pause value keeps the stored one, so unchanged values are not sent.

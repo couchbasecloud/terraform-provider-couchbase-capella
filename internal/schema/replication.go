@@ -62,7 +62,7 @@ const ReplicationResourceDescription = "This resource allows you to manage an XD
 	"replication, `mobile_sync_mode` must be `active`. Otherwise, Capella does not allow the App Service to be created.\n\n" +
 	"**Pausing on conflicts.** `conflict_logging.pause_threshold` and `conflict_logging.monitor_duration_in_seconds` " +
 	"pause the replication when conflicts arrive too fast. Set them together. A value that is not set keeps its " +
-	"current value, and removing `conflict_logging` keeps both, so set both to 0 to stop pausing. A paused " +
+	"current value. Set both to 0 to stop pausing. Removing `conflict_logging` also resets both to 0. A paused " +
 	"replication shows `status = \"paused\"` and stays paused until it is resumed, for example with " +
 	"`couchbase-capella_replication_activation_status`."
 
@@ -130,7 +130,8 @@ const (
 	ReplicationPauseThresholdDescription = "\n - The number of conflicts that one source cluster node can see within " +
 		"`monitor_duration_in_seconds` before the replication is paused. 0 turns the check off. The maximum is 2147483647. It takes effect only while conflict " +
 		"logging is enabled. A paused replication stays paused until it is resumed, for example with " +
-		"`couchbase-capella_replication_activation_status`. Set it with `monitor_duration_in_seconds`. A value above 0 needs " +
+		"`couchbase-capella_replication_activation_status`. If the applications causing the conflicts keep writing while it " +
+		"is paused, the documents diverge. Set it with `monitor_duration_in_seconds`. A value above 0 needs " +
 		"Couchbase Server 8.0.3 or later on the source cluster, and on the target cluster of a `twoWay` replication."
 	ReplicationMonitorDurationDescription = "\n - The window, in seconds, over which conflicts are counted against `pause_threshold`. " +
 		"0 turns the check off. The maximum is 2592000. It takes effect only while conflict logging is enabled. Set it with `pause_threshold`."

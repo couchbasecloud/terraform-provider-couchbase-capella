@@ -706,8 +706,9 @@ func TestAccReplicationResourceMemoryThrottler(t *testing.T) {
 }
 
 // TestAccReplicationResourceConflictLoggingPause sets the conflict pause values, reads them through the
-// data source, imports, and checks that the stored values are kept when the config leaves them out and
-// when conflict_logging is removed and added back without them. It then turns pausing off with 0 and 0.
+// data source, imports, and checks that the stored values are kept when the config leaves them out, and
+// reset to 0 when conflict_logging is removed and added back without them. It then turns pausing back on, and
+// off with 0 and 0.
 // It needs Couchbase Server 8.0.3 or later.
 func TestAccReplicationResourceConflictLoggingPause(t *testing.T) {
 	requireConflictLoggingPauseServerVersion(t)
@@ -768,7 +769,7 @@ func TestAccReplicationResourceConflictLoggingPause(t *testing.T) {
 				Check: checkPause("1000", "60"),
 			},
 			{
-				// Removing conflict_logging clears the configuration, but the API keeps the pause values.
+				// Removing conflict_logging clears the configuration, and the API resets the pause values.
 				Config:           withDataSource(""),
 				ConfigPlanChecks: expectUpdate,
 				Check: resource.ComposeAggregateTestCheckFunc(
@@ -777,8 +778,13 @@ func TestAccReplicationResourceConflictLoggingPause(t *testing.T) {
 				),
 			},
 			{
-				// Added back without pause values, the block reads the values the API kept.
+				// Added back without pause values, the block reads the 0 and 0 the API reset them to.
 				Config:           withDataSource(fmt.Sprintf(replicationConflictLogging, "false")),
+				ConfigPlanChecks: expectUpdate,
+				Check:            checkPause("0", "0"),
+			},
+			{
+				Config:           withDataSource(fmt.Sprintf(replicationConflictLoggingPause, 1000, 60)),
 				ConfigPlanChecks: expectUpdate,
 				Check:            checkPause("1000", "60"),
 			},

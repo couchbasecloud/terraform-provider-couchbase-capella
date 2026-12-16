@@ -161,9 +161,9 @@ type ConflictLogging struct {
 
 	// PauseThreshold and MonitorDurationInSeconds pause the replication when conflicts arrive too
 	// fast. Both are 0, or both are above 0; an omitted one counts as 0 when the other is sent. When
-	// both are omitted, the stored values are kept, including by an empty object that clears the
-	// rest of the configuration. Values above 0 fail with 412 when the source, or the target of a twoWay
-	// replication, is older than Couchbase Server 8.0.3.
+	// both are omitted, the stored values are kept, except by an empty object, which resets both to 0.
+	// Values above 0 fail with 412 when the source, or the target of a twoWay replication, is older than
+	// Couchbase Server 8.0.3.
 	PauseThreshold           *int64 `json:"pauseThreshold,omitempty"`
 	MonitorDurationInSeconds *int64 `json:"monitorDurationInSeconds,omitempty"`
 }
