@@ -79,6 +79,13 @@ func setup(ctx context.Context, client *api.Client) error {
 		log.Printf("Using existing project: %s", globalProjectId)
 	}
 
+	// ACC_SKIP_FIXTURES: the tests being run create everything they use, so skip the shared cluster,
+	// buckets, app service and app endpoint.
+	if globalSkipFixtures {
+		log.Print("ACC_SKIP_FIXTURES set; skipping the shared cluster, bucket, app service and app endpoint setup")
+		return nil
+	}
+
 	// Create cluster only if not provided via env var
 	if globalClusterId == "" {
 		if err := createCluster(ctx, client); err != nil {

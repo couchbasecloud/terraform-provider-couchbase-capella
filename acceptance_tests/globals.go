@@ -55,6 +55,12 @@ var (
 	// service must not be run with this set.
 	globalSkipAppService bool
 
+	// globalSkipFixtures, set from ACC_SKIP_FIXTURES, makes TestMain create only the project and skip the
+	// shared cluster, buckets, app service and app endpoint. It is for runs of tests that create all the
+	// resources they use, such as the MongoDB compatible cluster tests; tests that use the shared
+	// fixtures fail when it is set.
+	globalSkipFixtures bool
+
 	// dmClusterId is a dedicated cluster for data management (bucket/scope/collection) tests,
 	// kept separate from the global cluster to avoid rebalance contention with app service tests.
 	dmClusterId      string
