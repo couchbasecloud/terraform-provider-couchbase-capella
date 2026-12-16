@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -79,6 +80,7 @@ type replicationBackend struct {
 	jobLastError       string
 	getStatuses        []int
 	getErrorMessage    string
+	getBody            string
 	updateStatus       int
 	deleteStatus       int
 	createBody         string
@@ -92,6 +94,7 @@ func newReplicationBackend(t *testing.T) *replicationBackend {
 		createStatuses: []int{http.StatusAccepted},
 		jobState:       "complete",
 		getStatuses:    []int{http.StatusOK},
+		getBody:        testReplicationGetBody,
 		updateStatus:   http.StatusNoContent,
 		deleteStatus:   http.StatusNoContent,
 		calls:          map[string]int{},
@@ -128,7 +131,7 @@ func (b *replicationBackend) handler(w http.ResponseWriter, r *http.Request) {
 			writeReplicationError(w, status, b.getErrorMessage)
 			return
 		}
-		_, _ = w.Write([]byte(testReplicationGetBody))
+		_, _ = w.Write([]byte(b.getBody))
 
 	case http.MethodPut + " " + testReplicationPath:
 		b.updateBody = string(body)
@@ -518,28 +521,9 @@ func TestReplicationUpdateWithNullPauseValues(t *testing.T) {
 	stateModel.ConflictLogging = testConflictLoggingWithPause(types.Int64Null(), types.Int64Null())
 	state := replicationStateFrom(t, ctx, stateModel)
 
-	conflictLogging, ok := ReplicationSchema().Attributes["conflict_logging"].(*schema.SingleNestedAttribute)
-	require.True(t, ok)
-
 	for _, name := range []string{"pause_threshold", "monitor_duration_in_seconds"} {
-		attribute, ok := conflictLogging.Attributes[name].(*schema.Int64Attribute)
-		require.True(t, ok)
-
-		// What the framework passes for an unconfigured Optional and Computed value in an update plan.
-		req := planmodifier.Int64Request{
-			Path:        path.Root("conflict_logging").AtName(name),
-			State:       state,
-			StateValue:  types.Int64Null(),
-			ConfigValue: types.Int64Null(),
-			PlanValue:   types.Int64Unknown(),
-		}
-		resp := planmodifier.Int64Response{PlanValue: req.PlanValue}
-		for _, modifier := range attribute.PlanModifiers {
-			modifier.PlanModifyInt64(ctx, req, &resp)
-			req.PlanValue = resp.PlanValue
-		}
-		assertNoDiags(t, resp.Diagnostics)
-		assert.True(t, resp.PlanValue.IsUnknown(), "%s: got %s, want unknown: the API may return a value", name, resp.PlanValue)
+		planned := planUnconfiguredPauseValue(t, ctx, state, name, types.Int64Null())
+		assert.True(t, planned.IsUnknown(), "%s: got %s, want unknown: the API may return a value", name, planned)
 	}
 
 	plan := stateModel
@@ -551,6 +535,91 @@ func TestReplicationUpdateWithNullPauseValues(t *testing.T) {
 	body, err := json.Marshal(got)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"priority": "low", "networkUsageLimit": 0}`, string(body))
+}
+
+// planUnconfiguredPauseValue runs the plan modifiers of a pause value that is not configured, as the framework
+// does in an update plan, and returns the planned value.
+func planUnconfiguredPauseValue(t *testing.T, ctx context.Context, state tfsdk.State, name string, stateValue types.Int64) types.Int64 {
+	t.Helper()
+	conflictLogging, ok := ReplicationSchema().Attributes["conflict_logging"].(*schema.SingleNestedAttribute)
+	require.True(t, ok)
+	attribute, ok := conflictLogging.Attributes[name].(*schema.Int64Attribute)
+	require.True(t, ok)
+
+	req := planmodifier.Int64Request{
+		Path:        path.Root("conflict_logging").AtName(name),
+		State:       state,
+		StateValue:  stateValue,
+		ConfigValue: types.Int64Null(),
+		PlanValue:   types.Int64Unknown(),
+	}
+	resp := planmodifier.Int64Response{PlanValue: req.PlanValue}
+	for _, modifier := range attribute.PlanModifiers {
+		modifier.PlanModifyInt64(ctx, req, &resp)
+		req.PlanValue = resp.PlanValue
+	}
+	assertNoDiags(t, resp.Diagnostics)
+	return resp.PlanValue
+}
+
+// TestReplicationUpdateConflictLoggingRemovedAndAddedBack removes conflict_logging and adds it back without
+// pause values. The API resets the values when the block is removed, and earlier versions of it kept them. The
+// plan has to leave them unknown, so that the state takes whichever values the API returns.
+func TestReplicationUpdateConflictLoggingRemovedAndAddedBack(t *testing.T) {
+	ctx := context.Background()
+
+	update := func(t *testing.T, getBody string, stateModel, planModel providerschema.Replication) (string, providerschema.Replication) {
+		t.Helper()
+		backend := newReplicationBackend(t)
+		backend.getBody = getBody
+		r := &Replication{Data: newTestProviderData(t, backend.handler)}
+		state := replicationStateFrom(t, ctx, stateModel)
+		plan := tfsdk.Plan{Schema: ReplicationSchema()}
+		assertNoDiags(t, plan.Set(ctx, planModel))
+
+		resp := resource.UpdateResponse{State: state}
+		r.Update(ctx, resource.UpdateRequest{Plan: plan, State: state}, &resp)
+		assertNoDiags(t, resp.Diagnostics)
+
+		var got providerschema.Replication
+		assertNoDiags(t, resp.State.Get(ctx, &got))
+		return backend.updateBody, got
+	}
+
+	configured := testReplicationStateModel(t)
+	configured.ConflictLogging = testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(60))
+	removed := configured
+	removed.ConflictLogging = nil
+
+	body, got := update(t, testReplicationGetBody, configured, removed)
+	assert.JSONEq(t, `{"priority": "medium", "networkUsageLimit": 0, "conflictLogging": {}}`, body)
+	assert.Nil(t, got.ConflictLogging)
+
+	for _, tt := range []struct {
+		name                string
+		threshold, duration int
+	}{
+		{name: "the API reset the pause values", threshold: 0, duration: 0},
+		{name: "the API kept the pause values", threshold: 1000, duration: 60},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			state := replicationStateFrom(t, ctx, got)
+			threshold := planUnconfiguredPauseValue(t, ctx, state, "pause_threshold", types.Int64Null())
+			duration := planUnconfiguredPauseValue(t, ctx, state, "monitor_duration_in_seconds", types.Int64Null())
+			require.True(t, threshold.IsUnknown() && duration.IsUnknown(), "got %s and %s, want unknown", threshold, duration)
+
+			addedBack := got
+			addedBack.ConflictLogging = testConflictLoggingWithPause(threshold, duration)
+			getBody := strings.Replace(testReplicationGetBody, `"mobileSyncMode"`,
+				`"conflictLogging": `+testConflictLoggingJSONWithPause(tt.threshold, tt.duration)+`, "mobileSyncMode"`, 1)
+
+			body, after := update(t, getBody, got, addedBack)
+			assert.JSONEq(t, `{"priority": "medium", "networkUsageLimit": 0, "conflictLogging": `+testConflictLoggingJSON+`}`, body)
+			require.NotNil(t, after.ConflictLogging)
+			assert.Equal(t, types.Int64Value(int64(tt.threshold)), after.ConflictLogging.PauseThreshold)
+			assert.Equal(t, types.Int64Value(int64(tt.duration)), after.ConflictLogging.MonitorDurationInSeconds)
+		})
+	}
 }
 
 func TestReplicationSchemaRegExRejectsBlank(t *testing.T) {

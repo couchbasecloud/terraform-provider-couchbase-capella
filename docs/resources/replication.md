@@ -7,7 +7,7 @@ description: |-
   Some changes replace the replication. A change to source_bucket, target (including target.type) or direction cannot be applied in place, so Terraform deletes the replication and creates a new one.
   Turning off a cluster removes its replications. When the source or target cluster is turned off, Capella deletes the replication on both clusters. The next terraform plan then shows the replication as a new resource to create.
   Two-way replications and App Services. To create an App Service on either cluster of a twoWay replication, mobile_sync_mode must be active. Otherwise, Capella does not allow the App Service to be created.
-  Pausing on conflicts. conflict_logging.pause_threshold and conflict_logging.monitor_duration_in_seconds pause the replication when conflicts arrive too fast. Set them together. A value that is not set keeps its current value, and removing conflict_logging keeps both, so set both to 0 to stop pausing. A paused replication shows status = "paused" and stays paused until it is resumed, for example with couchbase-capella_replication_activation_status.
+  Pausing on conflicts. conflict_logging.pause_threshold and conflict_logging.monitor_duration_in_seconds pause the replication when conflicts arrive too fast. Set them together. A value that is not set keeps its current value. Set both to 0 to stop pausing. Removing conflict_logging also resets both to 0. A paused replication shows status = "paused" and stays paused until it is resumed, for example with couchbase-capella_replication_activation_status.
 ---
 
 # couchbase-capella_replication (Resource)
@@ -20,7 +20,7 @@ This resource allows you to manage an XDCR replication from a bucket in an opera
 
 **Two-way replications and App Services.** To create an App Service on either cluster of a `twoWay` replication, `mobile_sync_mode` must be `active`. Otherwise, Capella does not allow the App Service to be created.
 
-**Pausing on conflicts.** `conflict_logging.pause_threshold` and `conflict_logging.monitor_duration_in_seconds` pause the replication when conflicts arrive too fast. Set them together. A value that is not set keeps its current value, and removing `conflict_logging` keeps both, so set both to 0 to stop pausing. A paused replication shows `status = "paused"` and stays paused until it is resumed, for example with `couchbase-capella_replication_activation_status`.
+**Pausing on conflicts.** `conflict_logging.pause_threshold` and `conflict_logging.monitor_duration_in_seconds` pause the replication when conflicts arrive too fast. Set them together. A value that is not set keeps its current value. Set both to 0 to stop pausing. Removing `conflict_logging` also resets both to 0. A paused replication shows `status = "paused"` and stays paused until it is resumed, for example with `couchbase-capella_replication_activation_status`.
 
 ## Example Usage
 
@@ -210,7 +210,7 @@ Optional:
 
 - `logging_rules` (Attributes Map) - Log targets for a source scope or `scope.collection`. A rule with `bucket` and `collection` logs there, `{}` logs to the default, and `null` does not log. (see [below for nested schema](#nestedatt--conflict_logging--logging_rules))
 - `monitor_duration_in_seconds` (Number) - The window, in seconds, over which conflicts are counted against `pause_threshold`. 0 turns the check off. The maximum is 2592000. It takes effect only while conflict logging is enabled. Set it with `pause_threshold`.
-- `pause_threshold` (Number) - The number of conflicts that one source cluster node can see within `monitor_duration_in_seconds` before the replication is paused. 0 turns the check off. The maximum is 2147483647. It takes effect only while conflict logging is enabled. A paused replication stays paused until it is resumed, for example with `couchbase-capella_replication_activation_status`. Set it with `monitor_duration_in_seconds`. A value above 0 needs Couchbase Server 8.0.3 or later on the source cluster, and on the target cluster of a `twoWay` replication.
+- `pause_threshold` (Number) - The number of conflicts that one source cluster node can see within `monitor_duration_in_seconds` before the replication is paused. 0 turns the check off. The maximum is 2147483647. It takes effect only while conflict logging is enabled. A paused replication stays paused until it is resumed, for example with `couchbase-capella_replication_activation_status`. If the applications causing the conflicts keep writing while it is paused, the documents diverge. Set it with `monitor_duration_in_seconds`. A value above 0 needs Couchbase Server 8.0.3 or later on the source cluster, and on the target cluster of a `twoWay` replication.
 
 <a id="nestedatt--conflict_logging--logging_rules"></a>
 ### Nested Schema for `conflict_logging.logging_rules`
