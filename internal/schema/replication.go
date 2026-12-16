@@ -79,9 +79,11 @@ const (
 		"expirations whose document key matches `expressions.reg_ex` are still replicated.\n - **Default**: `false`"
 
 	ReplicationApplyToDeletionsDescription = "\n - When true, `reg_ex` also applies to deletions, so a deletion is replicated only when " +
-		"its document key matches `reg_ex`. It needs `document_exclude_options.deletion` set to true" + replicationApplyToRequirements
+		"its document key matches `reg_ex`. Changing only this attribute does not restart the replication. It applies to new deletions only. " +
+		"It needs `document_exclude_options.deletion` set to true" + replicationApplyToRequirements
 	ReplicationApplyToExpirationsDescription = "\n - When true, `reg_ex` also applies to expirations, so an expiration is replicated only when " +
-		"its document key matches `reg_ex`. It needs `document_exclude_options.expiration` set to true" + replicationApplyToRequirements
+		"its document key matches `reg_ex`. Changing only this attribute does not restart the replication. It applies to new expirations only. " +
+		"It needs `document_exclude_options.expiration` set to true" + replicationApplyToRequirements
 	replicationApplyToRequirements = " and a `reg_ex` that uses only the document key: `META().id` comparisons (=, <, <=, >, >=), " +
 		"`REGEXP_CONTAINS(META().id, \"pattern\")`, their NOT forms, and AND and OR, without parentheses. It needs Couchbase Server " +
 		"7.6.10 or a later 7.6 release, or 8.0.1 or later, on the source cluster, and on the target cluster of a `twoWay` " +
