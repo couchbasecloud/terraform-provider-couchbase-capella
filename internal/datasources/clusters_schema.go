@@ -69,7 +69,11 @@ func ClusterSchema() schema.Schema {
 	capellaschema.AddAttr(dataAttrs, "description", clusterBuilder, computedString())
 	capellaschema.AddAttr(dataAttrs, "enable_private_dns_resolution", clusterBuilder, computedBool())
 	capellaschema.AddAttr(dataAttrs, "deletion_protection", clusterBuilder, computedBool())
-	capellaschema.AddAttr(dataAttrs, "connection_string", clusterBuilder, computedString())
+	connectionString := computedString()
+	capellaschema.AddAttr(dataAttrs, "connection_string", clusterBuilder, connectionString)
+	connectionString.MarkdownDescription += capellaschema.MongoConnectionStringDescription
+
+	capellaschema.AddAttr(dataAttrs, "compatibility_type", clusterBuilder, computedString())
 	zones := &schema.ListAttribute{
 		Computed:    true,
 		ElementType: types.StringType,

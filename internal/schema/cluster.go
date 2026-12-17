@@ -161,6 +161,9 @@ type Cluster struct {
 	// ConnectionString specifies the Capella database endpoint for your client connection.
 	ConnectionString types.String `tfsdk:"connection_string"`
 
+	// CompatibilityType is the client API the cluster is reachable through, either couchbase or mongo.
+	CompatibilityType types.String `tfsdk:"compatibility_type"`
+
 	// CurrentState tells the status of the cluster - if it's healthy or degraded.
 	CurrentState types.String `tfsdk:"current_state"`
 
@@ -215,11 +218,12 @@ func NewCluster(ctx context.Context, cluster *clusterapi.GetClusterResponse, org
 			Plan:     types.StringValue(string(cluster.Support.Plan)),
 			Timezone: types.StringValue(string(cluster.Support.Timezone)),
 		},
-		ConnectionString: types.StringValue(cluster.ConnectionString),
-		CurrentState:     types.StringValue(string(cluster.CurrentState)),
-		Audit:            auditObject,
-		Etag:             types.StringValue(cluster.Etag),
-		Zones:            NewZonesSet(cluster.Zones),
+		ConnectionString:  types.StringValue(cluster.ConnectionString),
+		CompatibilityType: newCompatibilityType(cluster.CompatibilityType),
+		CurrentState:      types.StringValue(string(cluster.CurrentState)),
+		Audit:             auditObject,
+		Etag:              types.StringValue(cluster.Etag),
+		Zones:             NewZonesSet(cluster.Zones),
 	}
 
 	if cluster.CouchbaseServer.Version != nil {
@@ -242,6 +246,18 @@ func NewCluster(ctx context.Context, cluster *clusterapi.GetClusterResponse, org
 	newCluster.ServiceGroups = newServiceGroups
 
 	return &newCluster, nil
+}
+
+// MongoConnectionStringDescription is appended to the connection string description of clusters.
+const MongoConnectionStringDescription = " For a MongoDB compatible cluster this is the MongoDB connection string, which is empty until the cluster can be connected to."
+
+// newCompatibilityType returns the compatibility type returned by the API, or null when it was omitted.
+func newCompatibilityType(compatibilityType *clusterapi.CompatibilityType) types.String {
+	if compatibilityType == nil {
+		return types.StringNull()
+	}
+
+	return types.StringValue(string(*compatibilityType))
 }
 
 // NewZonesSet converts the zone IDs returned by the API to a set. It returns a null set,
@@ -276,6 +292,7 @@ type OneCluster struct {
 	Name                       types.String   `tfsdk:"name"`
 	AppServiceId               types.String   `tfsdk:"app_service_id"`
 	ConnectionString           types.String   `tfsdk:"connection_string"`
+	CompatibilityType          types.String   `tfsdk:"compatibility_type"`
 	CurrentState               types.String   `tfsdk:"current_state"`
 	Etag                       types.String   `tfsdk:"etag"`
 	IfMatch                    types.String   `tfsdk:"if_match"`
@@ -306,6 +323,7 @@ func NewOneCluster(ctx context.Context, cluster *clusterapi.GetClusterResponse, 
 		Name:                       newCluster.Name,
 		AppServiceId:               newCluster.AppServiceId,
 		ConnectionString:           newCluster.ConnectionString,
+		CompatibilityType:          newCluster.CompatibilityType,
 		CurrentState:               newCluster.CurrentState,
 		Etag:                       newCluster.Etag,
 		IfMatch:                    newCluster.IfMatch,
@@ -449,6 +467,7 @@ type ClusterData struct {
 	Name                       types.String     `tfsdk:"name"`
 	AppServiceId               types.String     `tfsdk:"app_service_id"`
 	ConnectionString           types.String     `tfsdk:"connection_string"`
+	CompatibilityType          types.String     `tfsdk:"compatibility_type"`
 	CurrentState               types.String     `tfsdk:"current_state"`
 	Zones                      types.List       `tfsdk:"zones"`
 	ServiceGroups              []ServiceGroup   `tfsdk:"service_groups"`
@@ -476,10 +495,11 @@ func NewClusterData(cluster *clusterapi.GetClusterResponse, organizationId, proj
 			Plan:     types.StringValue(string(cluster.Support.Plan)),
 			Timezone: types.StringValue(string(cluster.Support.Timezone)),
 		},
-		ConnectionString: types.StringValue(cluster.ConnectionString),
-		CurrentState:     types.StringValue(string(cluster.CurrentState)),
-		Audit:            auditObject,
-		Zones:            NewZonesList(cluster.Zones),
+		ConnectionString:  types.StringValue(cluster.ConnectionString),
+		CompatibilityType: newCompatibilityType(cluster.CompatibilityType),
+		CurrentState:      types.StringValue(string(cluster.CurrentState)),
+		Audit:             auditObject,
+		Zones:             NewZonesList(cluster.Zones),
 	}
 
 	if cluster.CouchbaseServer.Version != nil {

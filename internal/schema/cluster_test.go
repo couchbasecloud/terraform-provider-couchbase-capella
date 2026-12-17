@@ -116,3 +116,42 @@ func TestNewClusterZones(t *testing.T) {
 		})
 	}
 }
+
+func TestNewClusterCompatibilityType(t *testing.T) {
+	mongo := clusterapi.CompatibilityTypeMongo
+
+	tests := []struct {
+		name              string
+		compatibilityType *clusterapi.CompatibilityType
+		want              types.String
+	}{
+		{name: "compatibility type returned", compatibilityType: &mongo, want: types.StringValue("mongo")},
+		{name: "compatibility type omitted", compatibilityType: nil, want: types.StringNull()},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			cluster := &clusterapi.GetClusterResponse{
+				CompatibilityType: test.compatibilityType,
+				ConnectionString:  "mongodb+srv://example.com/?loadBalanced=true&retryWrites=false",
+			}
+
+			newCluster, err := NewCluster(context.Background(), cluster, "org", "proj", types.ObjectNull(nil))
+			assert.NoError(t, err)
+
+			oneCluster, err := NewOneCluster(context.Background(), cluster, "org", "proj", types.ObjectNull(nil))
+			assert.NoError(t, err)
+
+			clusterData, err := NewClusterData(cluster, "org", "proj", types.ObjectNull(nil))
+			assert.NoError(t, err)
+
+			for _, got := range []types.String{newCluster.CompatibilityType, oneCluster.CompatibilityType, clusterData.CompatibilityType} {
+				assert.Equal(t, test.want, got)
+			}
+
+			for _, got := range []types.String{newCluster.ConnectionString, oneCluster.ConnectionString, clusterData.ConnectionString} {
+				assert.Equal(t, cluster.ConnectionString, got.ValueString())
+			}
+		})
+	}
+}

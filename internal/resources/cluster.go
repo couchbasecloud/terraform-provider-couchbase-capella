@@ -127,6 +127,11 @@ func (c *Cluster) Create(ctx context.Context, req resource.CreateRequest, resp *
 		clusterRequest.ConfigurationType = &ct
 	}
 
+	if !plan.CompatibilityType.IsNull() && !plan.CompatibilityType.IsUnknown() {
+		compatibilityType := clusterapi.CompatibilityType(plan.CompatibilityType.ValueString())
+		clusterRequest.CompatibilityType = &compatibilityType
+	}
+
 	//check disk values provided for Azure, if Premium type disks, then do not allow setting storage, iops.
 	if plan.CloudProvider.Type.ValueString() == string(clusterapi.Azure) {
 		err := c.checkDisk(plan)
@@ -212,6 +217,7 @@ func (c *Cluster) Create(ctx context.Context, req resource.CreateRequest, resp *
 	}
 
 	refreshedState.Zones = zonesForState(refreshedState.Zones, plan.Zones)
+	refreshedState.CompatibilityType = compatibilityTypeForState(refreshedState.CompatibilityType, plan.CompatibilityType)
 
 	for i, serviceGroup := range refreshedState.ServiceGroups {
 		if clusterapi.AreEqual(plan.ServiceGroups[i].Services, serviceGroup.Services) {
@@ -288,6 +294,7 @@ func (c *Cluster) Read(ctx context.Context, req resource.ReadRequest, resp *reso
 	}
 
 	refreshedState.Zones = zonesForState(refreshedState.Zones, state.Zones)
+	refreshedState.CompatibilityType = compatibilityTypeForState(refreshedState.CompatibilityType, state.CompatibilityType)
 
 	if len(state.ServiceGroups) == len(refreshedState.ServiceGroups) {
 		for i, serviceGroup := range refreshedState.ServiceGroups {
@@ -442,6 +449,7 @@ func (c *Cluster) Update(ctx context.Context, req resource.UpdateRequest, resp *
 	}
 
 	currentState.Zones = zonesForState(currentState.Zones, plan.Zones)
+	currentState.CompatibilityType = compatibilityTypeForState(currentState.CompatibilityType, plan.CompatibilityType)
 
 	for i, serviceGroup := range currentState.ServiceGroups {
 		if clusterapi.AreEqual(plan.ServiceGroups[i].Services, serviceGroup.Services) {
@@ -897,6 +905,16 @@ func zonesForState(apiZones, knownZones types.Set) types.Set {
 		return knownZones
 	}
 	return apiZones
+}
+
+// compatibilityTypeForState keeps the known compatibility type when the API omits it, which it does
+// for organizations without MongoDB compatibility, so a configured value doesn't read back as null.
+func compatibilityTypeForState(apiCompatibilityType, knownCompatibilityType types.String) types.String {
+	if !apiCompatibilityType.IsNull() || knownCompatibilityType.IsUnknown() {
+		return apiCompatibilityType
+	}
+
+	return knownCompatibilityType
 }
 
 func isEmptyZones(zones types.Set) bool {

@@ -51,6 +51,14 @@ const (
 // ConfigurationType defines model for ConfigurationType, either 'multiNode' or 'singleNode'.
 type ConfigurationType string
 
+// CompatibilityType is the client API the cluster is reachable through, either 'couchbase' or 'mongo'.
+type CompatibilityType string
+
+const (
+	CompatibilityTypeCouchbase CompatibilityType = "couchbase"
+	CompatibilityTypeMongo     CompatibilityType = "mongo"
+)
+
 // CreateClusterRequest is the request payload sent to the Capella V4 Public API in order to create a new cluster.
 // A Couchbase cluster consists of one or more instances of Couchbase Capella, each running on an independent node.
 // Data and services are shared across the cluster.
@@ -103,6 +111,9 @@ type CreateClusterRequest struct {
 
 	// Zones is the AWS availability zone IDs (for example use1-az1) for the cluster: at most 1 for a single AZ cluster, exactly 3 for a multi AZ cluster.
 	Zones []string `json:"zones"`
+
+	// CompatibilityType is the client API the cluster is reachable through. Omitted when not set so the API applies its default ("couchbase").
+	CompatibilityType *CompatibilityType `json:"compatibilityType,omitempty"`
 }
 
 // CreateClusterResponse is the response received from the Capella V4 Public API when asked to create a new cluster.
@@ -133,7 +144,11 @@ type GetClusterResponse struct {
 	AppServiceId *uuid.UUID `json:"appServiceId,omitempty"`
 
 	// ConnectionString specifies the Capella database endpoint for your client connection.
+	// For a MongoDB compatible cluster it is the MongoDB connection string, empty until the cluster can be connected to.
 	ConnectionString string `json:"connectionString"`
+
+	// CompatibilityType is the client API the cluster is reachable through. It is only returned to organizations that can use it.
+	CompatibilityType *CompatibilityType `json:"compatibilityType,omitempty"`
 
 	// CloudProvider is the cloud provider where the cluster will be hosted.
 	// To learn more, see:
