@@ -44,9 +44,7 @@ Read-Only:
 - `recipients` (Set of String) - The email addresses set at this level. Recipients belong to the level rather than to a single alert, so every entry for the same level repeats them.
 - `resource_id` (String) - The ID of the cluster that holds the override. Only set when `scope` is `cluster`.
  - **Format**: UUID (GUID4)
-- `scope` (String) A specific collection denoted by the App Endpoint name, the scope name and collection name separated by a period, for example "endpoint1.scope1.collection1".
-If only an App Endpoint name is provided this will be interpreted as "endpoint1._default._default". If only an App Endpoint name and collection name are
-provided these will interpreted as a named collection within the default scope, for example "endpoint1.collection1" will be interpreted as "endpoint1._default.collection1".
+- `scope` (String) The level the override belongs to: `organization`, `project` or `cluster`.
 
 <a id="nestedatt--data--config"></a>
 ### Nested Schema for `data.config`
