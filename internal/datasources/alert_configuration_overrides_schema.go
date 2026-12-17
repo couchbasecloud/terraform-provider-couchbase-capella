@@ -18,7 +18,9 @@ func AlertConfigurationOverridesSchema() schema.Schema {
 	capellaschema.AddAttr(attrs, "organization_id", alertConfigurationOverridesBuilder, requiredUUIDString())
 
 	dataAttrs := make(map[string]schema.Attribute)
-	capellaschema.AddAttr(dataAttrs, "scope", alertConfigurationOverridesBuilder, computedString())
+	scope := computedString()
+	capellaschema.AddAttr(dataAttrs, "scope", alertConfigurationOverridesBuilder, scope)
+	scope.MarkdownDescription = capellaschema.AlertConfigurationOverrideScopeDescription
 	capellaschema.AddAttr(dataAttrs, "organization_id", alertConfigurationOverridesBuilder, computedString())
 	capellaschema.AddAttr(dataAttrs, "project_id", alertConfigurationOverridesBuilder, computedString())
 	capellaschema.AddAttr(dataAttrs, "resource_id", alertConfigurationOverridesBuilder, computedString())

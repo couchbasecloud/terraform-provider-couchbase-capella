@@ -28,12 +28,12 @@ data "couchbase-capella_alerts" "existing_alerts" {
 ### Optional
 
 - `cluster_ids` (Set of String) List of clusterIds to filter on. By default events corresponding to all clusters are returned.
-- `from` (String) Start date in  RFC3339 format. If not provided, events starting from last 24 hours are returned.
+- `from` (String) Start of the time range, in RFC3339 format. It can be up to 31 days back. If neither `from` nor `to` is set, the last 48 hours are returned.
 - `project_ids` (Set of String) The GUID4 ID of projects to filter on. By default, events corresponding to all projects are returned
 - `severity_levels` (Set of String) Filter by severity levels. Default is to return events corresponding to all supported severity levels.
 - `status` (Set of String) - Whether the alert is firing now or has resolved.
  - **Valid Values**: `firing`, `resolved`
-- `to` (String) End datetime in the last 24 hours, RFC3339 format. Defaults to Now.
+- `to` (String) End of the time range, in RFC3339 format. Defaults to now.
 
 ### Read-Only
 

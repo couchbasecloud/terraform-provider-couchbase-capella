@@ -8,6 +8,13 @@ import (
 	alertsapi "github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/api/alerts"
 )
 
+// The OpenAPI loader resolves from and to to the events API's shared query parameters, which
+// describe a 24 hour window. These replace them with the alerts window.
+const (
+	AlertsFromDescription = "Start of the time range, in RFC3339 format. It can be up to 31 days back. If neither `from` nor `to` is set, the last 48 hours are returned."
+	AlertsToDescription   = "End of the time range, in RFC3339 format. Defaults to now."
+)
+
 // Alerts is the Terraform data source model for listing the alerts in an organization.
 // Status, ClusterIds, ProjectIds, SeverityLevels, From and To are optional filters that map to
 // query parameters on the list alerts endpoint.

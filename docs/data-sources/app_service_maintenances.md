@@ -46,7 +46,7 @@ Read-Only:
 - `id` (String) - The ID of the App Service maintenance record, as listed by the `couchbase-capella_app_service_maintenances` data source.
 - `initiated_by` (String) - Who initiated the maintenance: `couchbase` or `selfService`.
 - `kind` (String) - The kind of maintenance, for example `upgrade`.
-- `queue_at` (String) - The RFC3339 timestamp at which the maintenance is queued to start. It must be in the future and within the maintenance scheduling window.
+- `queue_at` (String) - The RFC3339 timestamp at which the maintenance is queued to start.
 - `version_id` (String) - The ID of the release the maintenance moves the App Service to. Null when no release contains the maintenance image.
 
 <a id="nestedatt--data--audit"></a>

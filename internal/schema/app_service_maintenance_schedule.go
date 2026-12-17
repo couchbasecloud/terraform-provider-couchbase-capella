@@ -23,6 +23,9 @@ const (
 	MaintenanceVersionIdDescription    = "\n - The ID of the release the maintenance moves the App Service to. Null when no release contains the maintenance image."
 	MaintenanceCurrentStateDescription = "\n - The current state of the maintenance, for example `pending`. Only `pending` maintenance can be rescheduled."
 	MaintenanceQueueAtDescription      = "\n - The RFC3339 timestamp at which the maintenance is queued to start. It must be in the future and within the maintenance scheduling window."
+	// MaintenanceQueueAtDataDescription leaves out the scheduling rule, which only applies when
+	// setting queue_at: the data sources also list past maintenance.
+	MaintenanceQueueAtDataDescription  = "\n - The RFC3339 timestamp at which the maintenance is queued to start."
 	MaintenanceRescheduleByDescription = "\n - The RFC3339 timestamp of the end of the maintenance scheduling window. `queue_at` cannot be later than this. For a self-service maintenance it is the current time plus 7 days, so it moves on every read."
 	MaintenanceCompletedAtDescription  = "\n - The RFC3339 timestamp at which the maintenance completed. Null until it completes."
 )
