@@ -22,8 +22,12 @@ func AlertsSchema() schema.Schema {
 	capellaschema.AddAttr(attrs, "cluster_ids", alertsBuilder, optionalStringSetOf(stringvalidator.RegexMatches(uuidRegex, "must be a valid UUID")))
 	capellaschema.AddAttr(attrs, "project_ids", alertsBuilder, optionalStringSetOf(stringvalidator.RegexMatches(uuidRegex, "must be a valid UUID")))
 	capellaschema.AddAttr(attrs, "severity_levels", alertsBuilder, optionalStringSetOf(stringvalidator.OneOf("debug", "info", "warning", "critical")))
-	capellaschema.AddAttr(attrs, "from", alertsBuilder, optionalRFC3339())
-	capellaschema.AddAttr(attrs, "to", alertsBuilder, optionalRFC3339())
+	from := optionalRFC3339()
+	capellaschema.AddAttr(attrs, "from", alertsBuilder, from)
+	from.MarkdownDescription = capellaschema.AlertsFromDescription
+	to := optionalRFC3339()
+	capellaschema.AddAttr(attrs, "to", alertsBuilder, to)
+	to.MarkdownDescription = capellaschema.AlertsToDescription
 
 	dataAttrs := make(map[string]schema.Attribute)
 	capellaschema.AddAttr(dataAttrs, "alert_id", alertsBuilder, computedString())

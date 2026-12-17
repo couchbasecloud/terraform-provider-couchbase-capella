@@ -32,7 +32,7 @@ func AppServiceMaintenancesSchema() schema.Schema {
 		capellaschema.AddAttr(dataAttrs, name, appServiceMaintenancesBuilder, attr)
 	}
 	for name, description := range map[string]string{
-		"queue_at":     capellaschema.MaintenanceQueueAtDescription,
+		"queue_at":     capellaschema.MaintenanceQueueAtDataDescription,
 		"completed_at": capellaschema.MaintenanceCompletedAtDescription,
 	} {
 		attr := computedRFC3339()

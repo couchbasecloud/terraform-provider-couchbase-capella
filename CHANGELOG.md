@@ -4,9 +4,6 @@
 
 [Full Changelog](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/compare/v1.14.0...v1.15.0)
 
-**Breaking changes:**
-
-
 **New features:**
 
 - \[AV-148079\] Add App Service maintenance and self-service upgrade support [\#937](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/937) ([tanushgolwala](https://github.com/tanushgolwala))

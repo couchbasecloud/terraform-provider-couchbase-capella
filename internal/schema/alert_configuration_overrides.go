@@ -10,6 +10,10 @@ import (
 	alertsapi "github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/api/alerts"
 )
 
+// AlertConfigurationOverrideScopeDescription replaces the description the OpenAPI loader finds for
+// scope, which it resolves to the App Endpoint keyspace path parameter for any field of that name.
+const AlertConfigurationOverrideScopeDescription = "The level the override belongs to: `organization`, `project` or `cluster`."
+
 // AlertConfigurationOverrides is the Terraform data source model for listing the alert
 // configuration overrides in an organization.
 type AlertConfigurationOverrides struct {
