@@ -1092,7 +1092,7 @@ func filterExpressionsEqual(a, b *providerschema.ReplicationFilterExpressions) b
 		return a == nil && b == nil
 	}
 	// A null key filter flag (from a provider version without it) is false, so the filter is not
-	// sent again, which would restart the replication.
+	// sent again when nothing changed.
 	return a.RegEx.Equal(b.RegEx) && a.SkipRestream.Equal(b.SkipRestream) &&
 		a.ApplyToDeletions.ValueBool() == b.ApplyToDeletions.ValueBool() &&
 		a.ApplyToExpirations.ValueBool() == b.ApplyToExpirations.ValueBool()
