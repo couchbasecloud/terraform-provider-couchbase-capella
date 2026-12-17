@@ -1,5 +1,34 @@
 # Changelog
 
+## [v1.15.0](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/tree/v1.15.0) (2026-12-17)
+
+[Full Changelog](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/compare/v1.14.0...v1.15.0)
+
+**Breaking changes:**
+
+- \[AV-140025\] Reject empty privileges in database role and credential access [\#952](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/952) ([ajsqr](https://github.com/ajsqr))
+
+**Implemented enhancements:**
+
+- \[AV-148079\] Add App Service maintenance and self-service upgrade support [\#937](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/937) ([tanushgolwala](https://github.com/tanushgolwala))
+- \[AV-147784\] Add alert management feature [\#856](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/856) ([sridharainesh](https://github.com/sridharainesh))
+
+**Fixed bugs:**
+
+- \[AV-156021\] Refuse alert mute keys that are not configurable alert identifiers at plan time [\#970](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/970) ([nimiyajoseph](https://github.com/nimiyajoseph))
+- \[AV-140027\] Stop false access diffs on database roles [\#954](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/954) ([ajsqr](https://github.com/ajsqr))
+- \[AV-142505\] Send the database role description on update so `description = ""` clears it [\#953](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/953) ([ajsqr](https://github.com/ajsqr))
+- \[AV-154434\] Retry transient errors while waiting on free tier cluster status [\#942](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/942) ([nimiyajoseph](https://github.com/nimiyajoseph))
+- \[AV-153185\] Rework App Endpoint audit logging create, update and delete [\#935](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/935) ([l0n3star](https://github.com/l0n3star))
+- \[AV-153195\] Wait for the App Service audit log export job to reach a final status [\#934](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/934) ([l0n3star](https://github.com/l0n3star))
+- \[AV-153224\] Use RFC3339 for the app service audit log export job audit times [\#933](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/933) ([l0n3star](https://github.com/l0n3star))
+
+**Merged pull requests:**
+
+- \[AV-153224\] Guard RFC3339 audit times on the app service audit log export job objects [\#968](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/968) ([nimiyajoseph](https://github.com/nimiyajoseph))
+- \[AV-154190\] Address deferred review comments on the App Service audit logging and private endpoint PRs [\#940](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/940) ([l0n3star](https://github.com/l0n3star))
+- \[AV-153223\] Fix the App Service audit logging docs gaps [\#936](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/936) ([l0n3star](https://github.com/l0n3star))
+
 ## [v1.14.0](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/tree/v1.14.0) (2026-11-30)
 
 [Full Changelog](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/compare/v1.13.0...v1.14.0)
