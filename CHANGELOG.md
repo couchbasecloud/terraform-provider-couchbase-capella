@@ -6,9 +6,8 @@
 
 **Breaking changes:**
 
-- \[AV-140025\] Reject empty privileges in database role and credential access [\#952](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/952) ([ajsqr](https://github.com/ajsqr))
 
-**Implemented enhancements:**
+**New features:**
 
 - \[AV-148079\] Add App Service maintenance and self-service upgrade support [\#937](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/937) ([tanushgolwala](https://github.com/tanushgolwala))
 - \[AV-147784\] Add alert management feature [\#856](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/856) ([sridharainesh](https://github.com/sridharainesh))
@@ -22,6 +21,7 @@
 - \[AV-153185\] Rework App Endpoint audit logging create, update and delete [\#935](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/935) ([l0n3star](https://github.com/l0n3star))
 - \[AV-153195\] Wait for the App Service audit log export job to reach a final status [\#934](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/934) ([l0n3star](https://github.com/l0n3star))
 - \[AV-153224\] Use RFC3339 for the app service audit log export job audit times [\#933](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/933) ([l0n3star](https://github.com/l0n3star))
+- \[AV-140025\] Reject empty privileges in database role and credential access [\#952](https://github.com/couchbasecloud/terraform-provider-couchbase-capella/pull/952) ([ajsqr](https://github.com/ajsqr))
 
 **Merged pull requests:**
 
