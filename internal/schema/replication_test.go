@@ -201,6 +201,18 @@ func TestNewReplication(t *testing.T) {
 		assert.Equal(t, ReplicationMobileSyncModeOff, got.MobileSyncMode.ValueString())
 		assert.Equal(t, types.BoolValue(false), got.ForwardLocalOnly, "a GET without forwardLocalOnly reads as false")
 		assert.Nil(t, got.ConflictLogging, "GET omits conflictLogging when it was never set")
+		assert.True(t, got.DcpFlowControlThrottle.IsNull(), "a GET without dcpFlowControlThrottle reads as null")
+		assert.True(t, got.ComponentEventsChanLength.IsNull(), "a GET without componentEventsChanLength reads as null")
+	})
+
+	t.Run("memory throttler values from the API are mapped", func(t *testing.T) {
+		resp := testGetReplicationResponse()
+		throttle, chanLength := int64(50), int64(5000)
+		resp.DcpFlowControlThrottle, resp.ComponentEventsChanLength = &throttle, &chanLength
+		got, err := NewReplication(ctx, resp, "org-1", "proj-1", "cluster-1", nil)
+		require.NoError(t, err)
+		assert.Equal(t, types.Int64Value(50), got.DcpFlowControlThrottle)
+		assert.Equal(t, types.Int64Value(5000), got.ComponentEventsChanLength)
 	})
 
 	t.Run("forwardLocalOnly from the API is mapped", func(t *testing.T) {
@@ -284,6 +296,7 @@ func TestNewReplication(t *testing.T) {
 
 func TestNewReplicationConflictLogging(t *testing.T) {
 	bucket, collection := "bG9ncw==", "logs.inv"
+	threshold, duration := int64(1000), int64(60)
 	ruleType := types.ObjectType{AttrTypes: ReplicationLoggingRule{}.AttributeTypes()}
 
 	tests := []struct {
@@ -302,6 +315,23 @@ func TestNewReplicationConflictLogging(t *testing.T) {
 				Bucket:       types.StringValue(bucket),
 				Collection:   types.StringValue("logs.default"),
 				LoggingRules: types.MapNull(ruleType),
+				// GET omits the pause values when the API does not have them.
+				PauseThreshold:           types.Int64Null(),
+				MonitorDurationInSeconds: types.Int64Null(),
+			},
+		},
+		{
+			name: "pause values from the API are mapped, and missing ones are null",
+			api: &replicationapi.GetConflictLogging{
+				Bucket: bucket, Collection: "logs.default", PauseThreshold: &threshold, MonitorDurationInSeconds: &duration,
+			},
+			want: &ReplicationConflictLogging{
+				Disabled:                 types.BoolValue(false),
+				Bucket:                   types.StringValue(bucket),
+				Collection:               types.StringValue("logs.default"),
+				LoggingRules:             types.MapNull(ruleType),
+				PauseThreshold:           types.Int64Value(1000),
+				MonitorDurationInSeconds: types.Int64Value(60),
 			},
 		},
 		{
@@ -357,6 +387,10 @@ func TestNewReplicationConflictLogging(t *testing.T) {
 			assert.Equal(t, tt.want.Bucket, got.Bucket)
 			assert.Equal(t, tt.want.Collection, got.Collection)
 			assert.True(t, tt.want.LoggingRules.Equal(got.LoggingRules), "got %s", got.LoggingRules)
+			// A field missing from the response is null, which is also the zero value of tt.want.
+			assert.True(t, tt.want.PauseThreshold.Equal(got.PauseThreshold), "pause_threshold: got %s", got.PauseThreshold)
+			assert.True(t, tt.want.MonitorDurationInSeconds.Equal(got.MonitorDurationInSeconds),
+				"monitor_duration_in_seconds: got %s", got.MonitorDurationInSeconds)
 		})
 	}
 }

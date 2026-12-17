@@ -332,6 +332,8 @@ func validateConflictLoggingConfig(ctx context.Context, value types.Object, diag
 			fmt.Sprintf("conflict_logging.collection %q must be in the format \"scope.collection\".", conflictLogging.Collection.ValueString()))
 	}
 
+	validateConflictLoggingPauseConfig(conflictLogging, root, diags)
+
 	if conflictLogging.LoggingRules.IsNull() || conflictLogging.LoggingRules.IsUnknown() {
 		return
 	}
@@ -369,6 +371,39 @@ func validateConflictLoggingConfig(ctx context.Context, value types.Object, diag
 					namespace, rule.Collection.ValueString()))
 		}
 	}
+}
+
+// validateConflictLoggingPauseConfig checks the pause values the way the API does: both 0, or both
+// greater than 0. A value that is not set would be taken from state, so the two must be set together.
+func validateConflictLoggingPauseConfig(conflictLogging providerschema.ReplicationConflictLogging, root path.Path, diags *diag.Diagnostics) {
+	threshold, duration := conflictLogging.PauseThreshold, conflictLogging.MonitorDurationInSeconds
+	if threshold.IsUnknown() || duration.IsUnknown() || (threshold.IsNull() && duration.IsNull()) {
+		return
+	}
+
+	if threshold.IsNull() || duration.IsNull() {
+		attribute := "monitor_duration_in_seconds"
+		if threshold.IsNull() {
+			attribute = "pause_threshold"
+		}
+		diags.AddAttributeError(root.AtName(attribute), "Invalid Conflict Logging Configuration",
+			"Set conflict_logging.pause_threshold and conflict_logging.monitor_duration_in_seconds together, or neither.")
+		return
+	}
+
+	t, d := threshold.ValueInt64(), duration.ValueInt64()
+	if (t == 0 && d == 0) || (t > 0 && d > 0) {
+		return
+	}
+
+	// Point at pause_threshold when it is the value that does not fit, else at monitor_duration_in_seconds.
+	attribute := "monitor_duration_in_seconds"
+	if t < 0 || (t == 0 && d > 0) {
+		attribute = "pause_threshold"
+	}
+	diags.AddAttributeError(root.AtName(attribute), "Invalid Conflict Logging Configuration",
+		"conflict_logging.pause_threshold and conflict_logging.monitor_duration_in_seconds must both be 0, "+
+			"or both be greater than 0. Set both to 0 to stop pausing.")
 }
 
 // isScope reports whether value is a single non-empty name with no dot.
@@ -739,6 +774,26 @@ func initialReplicationState(plan providerschema.Replication) providerschema.Rep
 	plan.SourceDetails = types.ObjectNull(providerschema.ReplicationSourceDetailsAttributeTypes())
 	plan.TargetDetails = types.ObjectNull(providerschema.ReplicationTargetDetailsAttributeTypes())
 	plan.Audit = types.ObjectNull(providerschema.ReplicationAudit{}.AttributeTypes())
+
+	// Pause values that are not configured are unknown on create. Configured values are kept.
+	if plan.ConflictLogging != nil {
+		conflictLogging := *plan.ConflictLogging
+		if conflictLogging.PauseThreshold.IsUnknown() {
+			conflictLogging.PauseThreshold = types.Int64Null()
+		}
+		if conflictLogging.MonitorDurationInSeconds.IsUnknown() {
+			conflictLogging.MonitorDurationInSeconds = types.Int64Null()
+		}
+		plan.ConflictLogging = &conflictLogging
+	}
+
+	// Memory throttler values that are not configured are unknown on create. Configured values are kept.
+	if plan.DcpFlowControlThrottle.IsUnknown() {
+		plan.DcpFlowControlThrottle = types.Int64Null()
+	}
+	if plan.ComponentEventsChanLength.IsUnknown() {
+		plan.ComponentEventsChanLength = types.Int64Null()
+	}
 	return plan
 }
 
@@ -810,6 +865,10 @@ func createReplicationRequest(ctx context.Context, plan providerschema.Replicati
 		Mappings:          mappings,
 		Filter:            replicationFilterRequest(plan.Filter),
 		ConflictLogging:   conflictLoggingRequest(plan.ConflictLogging),
+		// A value that is not configured is unknown on create, so it is not sent, and a create works on a
+		// source older than Couchbase Server 8.5.
+		DcpFlowControlThrottle:    utils.Int64PointerIfKnown(plan.DcpFlowControlThrottle),
+		ComponentEventsChanLength: utils.Int64PointerIfKnown(plan.ComponentEventsChanLength),
 	}
 	if plan.MobileSyncMode.ValueString() == providerschema.ReplicationMobileSyncModeActive {
 		request.MobileSyncMode = plan.MobileSyncMode.ValueStringPointer()
@@ -864,15 +923,33 @@ func updateReplicationRequest(ctx context.Context, plan, state providerschema.Re
 		request.ForwardLocalOnly = plan.ForwardLocalOnly.ValueBoolPointer()
 	}
 
+	// An unchanged value is not sent: the API keeps the stored one, and refuses either setting on a
+	// source older than Couchbase Server 8.5.
+	request.DcpFlowControlThrottle = changedInt64(plan.DcpFlowControlThrottle, state.DcpFlowControlThrottle)
+	request.ComponentEventsChanLength = changedInt64(plan.ComponentEventsChanLength, state.ComponentEventsChanLength)
+
 	if !conflictLoggingEqual(plan.ConflictLogging, state.ConflictLogging) {
 		request.ConflictLogging = conflictLoggingRequest(plan.ConflictLogging)
 		if request.ConflictLogging == nil {
-			// An empty object clears the configuration.
+			// An empty object clears the configuration and resets the pause values to 0.
 			request.ConflictLogging = &replicationapi.ConflictLogging{}
+		} else if state.ConflictLogging != nil && conflictLoggingPauseEqual(plan.ConflictLogging, state.ConflictLogging) {
+			// An omitted pause value keeps the stored one, so unchanged values are not sent.
+			request.ConflictLogging.PauseThreshold = nil
+			request.ConflictLogging.MonitorDurationInSeconds = nil
 		}
 	}
 
 	return request, nil
+}
+
+// changedInt64 returns the plan value when it is known, not null and differs from the state value, and
+// nil otherwise.
+func changedInt64(plan, state types.Int64) *int64 {
+	if plan.IsNull() || plan.IsUnknown() || plan.Equal(state) {
+		return nil
+	}
+	return plan.ValueInt64Pointer()
 }
 
 // replicationMappingsRequest converts the mappings set to the API shape. A null set returns nil.
@@ -1023,16 +1100,26 @@ func filterExpressionsEqual(a, b *providerschema.ReplicationFilterExpressions) b
 
 // conflictLoggingRequest builds the conflictLogging field of a create or update request from the
 // conflict_logging block. It returns nil when there is no block.
+//
+// The pause values are sent only when both are known, which they are only when they are configured
+// or kept from state. A value that is not configured on create is unknown, so it is not sent, and a
+// cluster without the setting accepts the request.
 func conflictLoggingRequest(conflictLogging *providerschema.ReplicationConflictLogging) *replicationapi.ConflictLogging {
 	if conflictLogging == nil {
 		return nil
 	}
-	return &replicationapi.ConflictLogging{
+	request := &replicationapi.ConflictLogging{
 		Disabled:     utils.BoolPointerIfKnown(conflictLogging.Disabled),
 		Bucket:       utils.StringPointerIfKnown(conflictLogging.Bucket),
 		Collection:   utils.StringPointerIfKnown(conflictLogging.Collection),
 		LoggingRules: loggingRulesRequest(conflictLogging.LoggingRules),
 	}
+	threshold := utils.Int64PointerIfKnown(conflictLogging.PauseThreshold)
+	duration := utils.Int64PointerIfKnown(conflictLogging.MonitorDurationInSeconds)
+	if threshold != nil && duration != nil {
+		request.PauseThreshold, request.MonitorDurationInSeconds = threshold, duration
+	}
+	return request
 }
 
 // loggingRulesRequest builds the loggingRules field from the logging_rules map. A null rule is sent
@@ -1067,5 +1154,13 @@ func conflictLoggingEqual(a, b *providerschema.ReplicationConflictLogging) bool 
 		return a == nil && b == nil
 	}
 	return a.Disabled.Equal(b.Disabled) && a.Bucket.Equal(b.Bucket) &&
-		a.Collection.Equal(b.Collection) && a.LoggingRules.Equal(b.LoggingRules)
+		a.Collection.Equal(b.Collection) && a.LoggingRules.Equal(b.LoggingRules) &&
+		conflictLoggingPauseEqual(a, b)
+}
+
+// conflictLoggingPauseEqual reports whether a plan leaves the pause values in state as they are. Both blocks
+// are non-nil. An unknown plan value is one that is not configured, so it is not a change.
+func conflictLoggingPauseEqual(plan, state *providerschema.ReplicationConflictLogging) bool {
+	return (plan.PauseThreshold.IsUnknown() || plan.PauseThreshold.Equal(state.PauseThreshold)) &&
+		(plan.MonitorDurationInSeconds.IsUnknown() || plan.MonitorDurationInSeconds.Equal(state.MonitorDurationInSeconds))
 }

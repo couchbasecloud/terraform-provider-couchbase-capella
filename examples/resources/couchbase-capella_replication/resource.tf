@@ -50,10 +50,14 @@ resource "couchbase-capella_replication" "mobile_replication" {
 
   mobile_sync_mode = "active"
 
+  # pause_threshold and monitor_duration_in_seconds pause the replication when conflicts arrive too
+  # fast. They need Couchbase Server 8.0.3 or later. Set both, or neither.
   conflict_logging = {
-    disabled   = false
-    bucket     = "Y29uZmxpY3Rsb2dz"
-    collection = "logs.default"
+    disabled                    = false
+    bucket                      = "Y29uZmxpY3Rsb2dz"
+    collection                  = "logs.default"
+    pause_threshold             = 1000
+    monitor_duration_in_seconds = 60
 
     logging_rules = {
       "inventory"       = { bucket = "Y29uZmxpY3Rsb2dz", collection = "logs.inventory" } # log to this target
@@ -109,4 +113,21 @@ resource "couchbase-capella_replication" "key_filter_replication" {
       apply_to_expirations = true
     }
   }
+}
+
+# The memory throttler settings lower the memory the replication uses, at the cost of throughput. They need
+# Couchbase Server 8.5 or later on the source cluster, and on the target cluster of a twoWay replication.
+resource "couchbase-capella_replication" "memory_throttled_replication" {
+  organization_id = "ffffffff-aaaa-1414-eeee-000000000000"
+  project_id      = "ffffffff-aaaa-1414-eeee-000000000000"
+  cluster_id      = "ffffffff-aaaa-1414-eeee-000000000000"
+  source_bucket   = "dHJhdmVsLXNhbXBsZQ=="
+
+  target = {
+    cluster = "aaaaaaaa-bbbb-1414-eeee-000000000000"
+    bucket  = "dHJhdmVsLXNhbXBsZQ=="
+  }
+
+  dcp_flow_control_throttle    = 50
+  component_events_chan_length = 5000
 }

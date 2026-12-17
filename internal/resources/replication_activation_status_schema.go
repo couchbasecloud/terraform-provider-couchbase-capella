@@ -28,7 +28,9 @@ func ReplicationActivationStatusSchema() schema.Schema {
 		MarkdownDescription: "This resource allows you to pause or resume an XDCR replication. Destroying this resource " +
 			"does not change the replication.\n\nPause and resume change one direction only. For a `twoWay` replication, " +
 			"use one resource for each direction: the replication `id` with the source cluster ID, and the " +
-			"`reverse_replication_id` with the target cluster ID.",
+			"`reverse_replication_id` with the target cluster ID.\n\n**A pause on conflicts is undone by `running`.** " +
+			"When `conflict_logging.pause_threshold` on the replication pauses it, a resource with `state = \"running\"` " +
+			"shows a change, and the next apply resumes the replication.",
 		Attributes: attrs,
 	}
 }

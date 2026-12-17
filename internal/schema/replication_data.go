@@ -13,6 +13,11 @@ const (
 	ReplicationDataMobileSyncModeDescription   = "\n - `active` when App Services can run on both the source and the target, else `off`."
 	ReplicationDataForwardLocalOnlyDescription = "\n - True when the replication sends only the changes made on the source bucket. " +
 		"False when it does not, or when the API does not return the setting."
+	ReplicationDataDCPFlowControlThrottleDescription = "\n - The percentage of the DCP connection buffer, and of the channel that " +
+		"buffers incoming items from the data service, that the replication uses. Null when the source cluster is older than " +
+		"Couchbase Server 8.5."
+	ReplicationDataComponentEventsChanLengthDescription = "\n - The length of the channels that event listeners use to buffer " +
+		"internal events. Null when the source cluster is older than Couchbase Server 8.5."
 	ReplicationDataConflictLoggingDescription = "\n - The conflict logging configuration. It is null when conflict logging is not set."
 	ReplicationDataDisabledDescription        = "\n - True when the configuration is kept, but conflicts are not logged."
 	ReplicationDataRuleBucketDescription      = "\n - The ID of the log bucket for this rule."
@@ -38,6 +43,9 @@ type ReplicationData struct {
 	MobileSyncMode    types.String                `tfsdk:"mobile_sync_mode"`
 	ForwardLocalOnly  types.Bool                  `tfsdk:"forward_local_only"`
 	ConflictLogging   *ReplicationConflictLogging `tfsdk:"conflict_logging"`
+
+	DcpFlowControlThrottle    types.Int64 `tfsdk:"dcp_flow_control_throttle"`
+	ComponentEventsChanLength types.Int64 `tfsdk:"component_events_chan_length"`
 
 	Status        types.String `tfsdk:"status"`
 	ChangesLeft   types.Int64  `tfsdk:"changes_left"`
@@ -73,26 +81,28 @@ func NewReplicationData(
 	}
 
 	return &ReplicationData{
-		Id:                replication.Id,
-		OrganizationId:    replication.OrganizationId,
-		ProjectId:         replication.ProjectId,
-		ClusterId:         replication.ClusterId,
-		SourceBucket:      replication.SourceBucket,
-		Target:            replication.Target,
-		Direction:         replication.Direction,
-		Priority:          replication.Priority,
-		NetworkUsageLimit: replication.NetworkUsageLimit,
-		Mappings:          replication.Mappings,
-		Filter:            newReplicationDataFilter(replication.Filter),
-		MobileSyncMode:    replication.MobileSyncMode,
-		ForwardLocalOnly:  replication.ForwardLocalOnly,
-		ConflictLogging:   replication.ConflictLogging,
-		Status:            replication.Status,
-		ChangesLeft:       replication.ChangesLeft,
-		Error:             replication.Error,
-		SourceDetails:     replication.SourceDetails,
-		TargetDetails:     replication.TargetDetails,
-		Audit:             replication.Audit,
+		Id:                        replication.Id,
+		OrganizationId:            replication.OrganizationId,
+		ProjectId:                 replication.ProjectId,
+		ClusterId:                 replication.ClusterId,
+		SourceBucket:              replication.SourceBucket,
+		Target:                    replication.Target,
+		Direction:                 replication.Direction,
+		Priority:                  replication.Priority,
+		NetworkUsageLimit:         replication.NetworkUsageLimit,
+		Mappings:                  replication.Mappings,
+		Filter:                    newReplicationDataFilter(replication.Filter),
+		MobileSyncMode:            replication.MobileSyncMode,
+		ForwardLocalOnly:          replication.ForwardLocalOnly,
+		ConflictLogging:           replication.ConflictLogging,
+		DcpFlowControlThrottle:    replication.DcpFlowControlThrottle,
+		ComponentEventsChanLength: replication.ComponentEventsChanLength,
+		Status:                    replication.Status,
+		ChangesLeft:               replication.ChangesLeft,
+		Error:                     replication.Error,
+		SourceDetails:             replication.SourceDetails,
+		TargetDetails:             replication.TargetDetails,
+		Audit:                     replication.Audit,
 	}, nil
 }
 

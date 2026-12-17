@@ -6,14 +6,18 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/objectplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -76,6 +80,7 @@ type replicationBackend struct {
 	jobLastError       string
 	getStatuses        []int
 	getErrorMessage    string
+	getBody            string
 	updateStatus       int
 	deleteStatus       int
 	createBody         string
@@ -89,6 +94,7 @@ func newReplicationBackend(t *testing.T) *replicationBackend {
 		createStatuses: []int{http.StatusAccepted},
 		jobState:       "complete",
 		getStatuses:    []int{http.StatusOK},
+		getBody:        testReplicationGetBody,
 		updateStatus:   http.StatusNoContent,
 		deleteStatus:   http.StatusNoContent,
 		calls:          map[string]int{},
@@ -125,7 +131,7 @@ func (b *replicationBackend) handler(w http.ResponseWriter, r *http.Request) {
 			writeReplicationError(w, status, b.getErrorMessage)
 			return
 		}
-		_, _ = w.Write([]byte(testReplicationGetBody))
+		_, _ = w.Write([]byte(b.getBody))
 
 	case http.MethodPut + " " + testReplicationPath:
 		b.updateBody = string(body)
@@ -263,6 +269,31 @@ func testReplicationStateModel(t *testing.T) providerschema.Replication {
 	return state
 }
 
+// TestInitialReplicationStateMemoryThrottler checks that Create can save its first state when the memory
+// throttler values are not configured. They are unknown in the plan, and a state can't have unknown values.
+func TestInitialReplicationStateMemoryThrottler(t *testing.T) {
+	tests := []struct {
+		name           string
+		throttle, want types.Int64
+	}{
+		{name: "an unknown value becomes null", throttle: types.Int64Unknown(), want: types.Int64Null()},
+		{name: "a configured value is kept", throttle: types.Int64Value(5000), want: types.Int64Value(5000)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan := testReplicationPlanModel(t)
+			plan.DcpFlowControlThrottle = tt.throttle
+			plan.ComponentEventsChanLength = tt.throttle
+
+			state := initialReplicationState(plan)
+
+			assert.Equal(t, tt.want, state.DcpFlowControlThrottle)
+			assert.Equal(t, tt.want, state.ComponentEventsChanLength)
+		})
+	}
+}
+
 func emptyReplicationState(ctx context.Context) tfsdk.State {
 	s := ReplicationSchema()
 	return tfsdk.State{Schema: s, Raw: tftypes.NewValue(s.Type().TerraformType(ctx), nil)}
@@ -327,6 +358,41 @@ func TestReplicationCreate(t *testing.T) {
 		assert.Equal(t, testReplicationID, got.Id.ValueString())
 		assert.Equal(t, testReverseReplicationID, got.ReverseReplicationId.ValueString())
 		assert.True(t, got.Status.IsNull())
+	})
+
+	t.Run("a failed refresh after create saves unknown pause values as null and keeps configured ones", func(t *testing.T) {
+		for name, tt := range map[string]struct {
+			threshold, duration         types.Int64
+			wantThreshold, wantDuration types.Int64
+		}{
+			"not configured": {types.Int64Unknown(), types.Int64Unknown(), types.Int64Null(), types.Int64Null()},
+			"configured":     {types.Int64Value(1000), types.Int64Value(60), types.Int64Value(1000), types.Int64Value(60)},
+		} {
+			t.Run(name, func(t *testing.T) {
+				backend := newReplicationBackend(t)
+				backend.getStatuses = []int{http.StatusUnprocessableEntity}
+				r := &Replication{Data: newTestProviderData(t, backend.handler)}
+
+				planModel := testReplicationPlanModel(t)
+				planModel.ConflictLogging = testConflictLoggingWithPause(tt.threshold, tt.duration)
+				plan := tfsdk.Plan{Schema: ReplicationSchema()}
+				assertNoDiags(t, plan.Set(ctx, planModel))
+
+				resp := resource.CreateResponse{State: emptyReplicationState(ctx)}
+				r.Create(ctx, resource.CreateRequest{Plan: plan}, &resp)
+
+				require.False(t, resp.Diagnostics.HasError(), "unexpected error: %v", resp.Diagnostics.Errors())
+				require.Equal(t, 1, resp.Diagnostics.WarningsCount())
+				assert.True(t, resp.State.Raw.IsFullyKnown(), "Terraform cannot save a state with unknown values")
+
+				var got providerschema.Replication
+				assertNoDiags(t, resp.State.Get(ctx, &got))
+				require.NotNil(t, got.ConflictLogging)
+				assert.Equal(t, tt.wantThreshold, got.ConflictLogging.PauseThreshold)
+				assert.Equal(t, tt.wantDuration, got.ConflictLogging.MonitorDurationInSeconds)
+				assert.True(t, planModel.ConflictLogging.PauseThreshold.Equal(tt.threshold), "the plan is not changed")
+			})
+		}
 	})
 
 	t.Run("a failed job is an error and saves no state", func(t *testing.T) {
@@ -444,6 +510,140 @@ func TestReplicationSchemaKeepsUnchangedComputedObjects(t *testing.T) {
 		default:
 			t.Fatalf("%s is %T", name, attribute)
 		}
+	}
+}
+
+// TestReplicationSchemaKeepsUnconfiguredPauseValues checks that a pause value that is not configured
+// keeps its state value, because the API keeps the stored value when a request leaves it out.
+func TestReplicationSchemaKeepsUnconfiguredPauseValues(t *testing.T) {
+	conflictLogging, ok := ReplicationSchema().Attributes["conflict_logging"].(*schema.SingleNestedAttribute)
+	require.True(t, ok)
+
+	for _, name := range []string{"pause_threshold", "monitor_duration_in_seconds"} {
+		attribute, ok := conflictLogging.Attributes[name].(*schema.Int64Attribute)
+		require.True(t, ok, "%s is %T, want *schema.Int64Attribute", name, conflictLogging.Attributes[name])
+		assert.True(t, attribute.Optional && attribute.Computed, "%s must be optional and computed", name)
+		require.Len(t, attribute.PlanModifiers, 1)
+		assert.Equal(t, int64planmodifier.UseStateForUnknown().Description(t.Context()),
+			attribute.PlanModifiers[0].Description(t.Context()))
+	}
+}
+
+// TestReplicationUpdateWithNullPauseValues covers a replication whose pause values are null in state, for
+// example because the API did not have them yet. When only priority changes, the plan leaves them unknown,
+// as the API can return values after the update, and the request does not send conflict logging again.
+func TestReplicationUpdateWithNullPauseValues(t *testing.T) {
+	ctx := context.Background()
+
+	stateModel := testReplicationRequestModel(t)
+	stateModel.OrganizationId = types.StringValue(testOrgID)
+	stateModel.ProjectId = types.StringValue(testProjectID)
+	stateModel.ClusterId = types.StringValue(testClusterID)
+	stateModel.Id = types.StringValue(testReplicationID)
+	stateModel.SourceDetails = types.ObjectNull(providerschema.ReplicationSourceDetailsAttributeTypes())
+	stateModel.TargetDetails = types.ObjectNull(providerschema.ReplicationTargetDetailsAttributeTypes())
+	stateModel.Audit = types.ObjectNull(providerschema.ReplicationAudit{}.AttributeTypes())
+	stateModel.ConflictLogging = testConflictLoggingWithPause(types.Int64Null(), types.Int64Null())
+	state := replicationStateFrom(t, ctx, stateModel)
+
+	for _, name := range []string{"pause_threshold", "monitor_duration_in_seconds"} {
+		planned := planUnconfiguredPauseValue(t, ctx, state, name, types.Int64Null())
+		assert.True(t, planned.IsUnknown(), "%s: got %s, want unknown: the API may return a value", name, planned)
+	}
+
+	plan := stateModel
+	plan.Priority = types.StringValue("low")
+	plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Unknown(), types.Int64Unknown())
+
+	got, err := updateReplicationRequest(ctx, plan, stateModel)
+	require.NoError(t, err)
+	body, err := json.Marshal(got)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"priority": "low", "networkUsageLimit": 0}`, string(body))
+}
+
+// planUnconfiguredPauseValue runs the plan modifiers of a pause value that is not configured, as the framework
+// does in an update plan, and returns the planned value.
+func planUnconfiguredPauseValue(t *testing.T, ctx context.Context, state tfsdk.State, name string, stateValue types.Int64) types.Int64 {
+	t.Helper()
+	conflictLogging, ok := ReplicationSchema().Attributes["conflict_logging"].(*schema.SingleNestedAttribute)
+	require.True(t, ok)
+	attribute, ok := conflictLogging.Attributes[name].(*schema.Int64Attribute)
+	require.True(t, ok)
+
+	req := planmodifier.Int64Request{
+		Path:        path.Root("conflict_logging").AtName(name),
+		State:       state,
+		StateValue:  stateValue,
+		ConfigValue: types.Int64Null(),
+		PlanValue:   types.Int64Unknown(),
+	}
+	resp := planmodifier.Int64Response{PlanValue: req.PlanValue}
+	for _, modifier := range attribute.PlanModifiers {
+		modifier.PlanModifyInt64(ctx, req, &resp)
+		req.PlanValue = resp.PlanValue
+	}
+	assertNoDiags(t, resp.Diagnostics)
+	return resp.PlanValue
+}
+
+// TestReplicationUpdateConflictLoggingRemovedAndAddedBack removes conflict_logging and adds it back without
+// pause values. The API resets the values when the block is removed, and earlier versions of it kept them. The
+// plan has to leave them unknown, so that the state takes whichever values the API returns.
+func TestReplicationUpdateConflictLoggingRemovedAndAddedBack(t *testing.T) {
+	ctx := context.Background()
+
+	update := func(t *testing.T, getBody string, stateModel, planModel providerschema.Replication) (string, providerschema.Replication) {
+		t.Helper()
+		backend := newReplicationBackend(t)
+		backend.getBody = getBody
+		r := &Replication{Data: newTestProviderData(t, backend.handler)}
+		state := replicationStateFrom(t, ctx, stateModel)
+		plan := tfsdk.Plan{Schema: ReplicationSchema()}
+		assertNoDiags(t, plan.Set(ctx, planModel))
+
+		resp := resource.UpdateResponse{State: state}
+		r.Update(ctx, resource.UpdateRequest{Plan: plan, State: state}, &resp)
+		assertNoDiags(t, resp.Diagnostics)
+
+		var got providerschema.Replication
+		assertNoDiags(t, resp.State.Get(ctx, &got))
+		return backend.updateBody, got
+	}
+
+	configured := testReplicationStateModel(t)
+	configured.ConflictLogging = testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(60))
+	removed := configured
+	removed.ConflictLogging = nil
+
+	body, got := update(t, testReplicationGetBody, configured, removed)
+	assert.JSONEq(t, `{"priority": "medium", "networkUsageLimit": 0, "conflictLogging": {}}`, body)
+	assert.Nil(t, got.ConflictLogging)
+
+	for _, tt := range []struct {
+		name                string
+		threshold, duration int
+	}{
+		{name: "the API reset the pause values", threshold: 0, duration: 0},
+		{name: "the API kept the pause values", threshold: 1000, duration: 60},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			state := replicationStateFrom(t, ctx, got)
+			threshold := planUnconfiguredPauseValue(t, ctx, state, "pause_threshold", types.Int64Null())
+			duration := planUnconfiguredPauseValue(t, ctx, state, "monitor_duration_in_seconds", types.Int64Null())
+			require.True(t, threshold.IsUnknown() && duration.IsUnknown(), "got %s and %s, want unknown", threshold, duration)
+
+			addedBack := got
+			addedBack.ConflictLogging = testConflictLoggingWithPause(threshold, duration)
+			getBody := strings.Replace(testReplicationGetBody, `"mobileSyncMode"`,
+				`"conflictLogging": `+testConflictLoggingJSONWithPause(tt.threshold, tt.duration)+`, "mobileSyncMode"`, 1)
+
+			body, after := update(t, getBody, got, addedBack)
+			assert.JSONEq(t, `{"priority": "medium", "networkUsageLimit": 0, "conflictLogging": `+testConflictLoggingJSON+`}`, body)
+			require.NotNil(t, after.ConflictLogging)
+			assert.Equal(t, types.Int64Value(int64(tt.threshold)), after.ConflictLogging.PauseThreshold)
+			assert.Equal(t, types.Int64Value(int64(tt.duration)), after.ConflictLogging.MonitorDurationInSeconds)
+		})
 	}
 }
 
@@ -1015,6 +1215,48 @@ func TestReplicationValidateConfigConflictLogging(t *testing.T) {
 			conflictLogging: testConflictLogging(),
 		},
 		{
+			name:            "pause values both above 0 are valid",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(60)),
+		},
+		{
+			name:            "pause values both 0 are valid",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(0), types.Int64Value(0)),
+		},
+		{
+			name:            "a pause threshold above 0 with a monitor duration of 0 is rejected",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(0)),
+			wantErr:         "must both be 0, or both be greater than 0",
+		},
+		{
+			name:            "a monitor duration above 0 with a pause threshold of 0 is rejected",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(0), types.Int64Value(60)),
+			wantErr:         "must both be 0, or both be greater than 0",
+		},
+		{
+			name:            "a negative pause threshold with a monitor duration of 0 is rejected",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(-1), types.Int64Value(0)),
+			wantErr:         "must both be 0, or both be greater than 0",
+		},
+		{
+			name:            "two negative pause values are rejected",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(-1), types.Int64Value(-1)),
+			wantErr:         "must both be 0, or both be greater than 0",
+		},
+		{
+			name:            "a negative monitor duration with a pause threshold above 0 is rejected",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(-60)),
+			wantErr:         "must both be 0, or both be greater than 0",
+		},
+		{
+			name:            "a pause threshold without a monitor duration is rejected",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(0), types.Int64Null()),
+			wantErr:         "Set conflict_logging.pause_threshold and conflict_logging.monitor_duration_in_seconds together, or neither.",
+		},
+		{
+			name:            "unknown pause values are checked later",
+			conflictLogging: testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Unknown()),
+		},
+		{
 			name:            "disabled with an empty bucket and collection is valid",
 			conflictLogging: conflictLogging(true, "", "", nil),
 		},
@@ -1364,8 +1606,32 @@ const testConflictLoggingJSON = `{
 	}
 }`
 
+// testConflictLoggingJSONWithPause is testConflictLoggingJSON with the pause values.
+func testConflictLoggingJSONWithPause(threshold, duration int) string {
+	return fmt.Sprintf(`{
+	"disabled": false,
+	"bucket": "bG9ncw==",
+	"collection": "logs.default",
+	"loggingRules": {
+		"inventory": {"bucket": "bG9ncw==", "collection": "logs.inv"},
+		"sales": {},
+		"agents.partners": null
+	},
+	"pauseThreshold": %d,
+	"monitorDurationInSeconds": %d
+}`, threshold, duration)
+}
+
 // testConflictLogging has a rule of each kind: a custom target, {} (log to the default) and null (do
 // not log). A namespace with no rule, the fourth state, is not in the map.
+// testConflictLoggingWithPause is testConflictLogging with the given pause values.
+func testConflictLoggingWithPause(threshold, duration types.Int64) *providerschema.ReplicationConflictLogging {
+	conflictLogging := testConflictLogging()
+	conflictLogging.PauseThreshold = threshold
+	conflictLogging.MonitorDurationInSeconds = duration
+	return conflictLogging
+}
+
 func testConflictLogging() *providerschema.ReplicationConflictLogging {
 	ruleType := types.ObjectType{AttrTypes: providerschema.ReplicationLoggingRule{}.AttributeTypes()}
 	return &providerschema.ReplicationConflictLogging{
@@ -1481,6 +1747,20 @@ func TestCreateReplicationRequestMobileSyncModeAndConflictLogging(t *testing.T) 
 			name:   "forward local only true is sent",
 			change: func(plan *providerschema.Replication) { plan.ForwardLocalOnly = types.BoolValue(true) },
 			want:   map[string]string{"forwardLocalOnly": `true`},
+		},
+		{
+			name: "configured pause values are sent with the conflict logging",
+			change: func(plan *providerschema.Replication) {
+				plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(60))
+			},
+			want: map[string]string{"conflictLogging": testConflictLoggingJSONWithPause(1000, 60)},
+		},
+		{
+			name: "pause values that are not configured are unknown and not sent",
+			change: func(plan *providerschema.Replication) {
+				plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Unknown(), types.Int64Unknown())
+			},
+			want: map[string]string{"conflictLogging": testConflictLoggingJSON},
 		},
 		{
 			name:   "a key filter flag is sent only when it is true",
@@ -1669,6 +1949,62 @@ func TestUpdateReplicationRequest(t *testing.T) {
 			want:   `{"priority": "medium", "networkUsageLimit": 0, "conflictLogging": ` + testConflictLoggingJSON + `}`,
 		},
 		{
+			name: "changed pause values send the full configuration with both values",
+			changeState: func(state *providerschema.Replication) {
+				state.ConflictLogging = testConflictLoggingWithPause(types.Int64Value(0), types.Int64Value(0))
+			},
+			change: func(plan *providerschema.Replication) {
+				plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(60))
+			},
+			want: `{"priority": "medium", "networkUsageLimit": 0, "conflictLogging": ` + testConflictLoggingJSONWithPause(1000, 60) + `}`,
+		},
+		{
+			name: "pause values set to 0 are sent, which stops pausing",
+			changeState: func(state *providerschema.Replication) {
+				state.ConflictLogging = testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(60))
+			},
+			change: func(plan *providerschema.Replication) {
+				plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Value(0), types.Int64Value(0))
+			},
+			want: `{"priority": "medium", "networkUsageLimit": 0, "conflictLogging": ` + testConflictLoggingJSONWithPause(0, 0) + `}`,
+		},
+		{
+			name: "a changed rule does not send the unchanged pause values, which the API keeps",
+			changeState: func(state *providerschema.Replication) {
+				state.ConflictLogging = testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(60))
+			},
+			change: func(plan *providerschema.Replication) {
+				plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Value(1000), types.Int64Value(60))
+				plan.ConflictLogging.Collection = types.StringValue("logs.other")
+			},
+			want: `{"priority": "medium", "networkUsageLimit": 0, "conflictLogging": {
+				"disabled": false,
+				"bucket": "bG9ncw==",
+				"collection": "logs.other",
+				"loggingRules": {
+					"inventory": {"bucket": "bG9ncw==", "collection": "logs.inv"},
+					"sales": {},
+					"agents.partners": null
+				}}}`,
+		},
+		{
+			name: "added conflict logging without pause values does not send them",
+			change: func(plan *providerschema.Replication) {
+				plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Unknown(), types.Int64Unknown())
+			},
+			want: `{"priority": "medium", "networkUsageLimit": 0, "conflictLogging": ` + testConflictLoggingJSON + `}`,
+		},
+		{
+			name: "pause values with no value in state and none configured send no update",
+			changeState: func(state *providerschema.Replication) {
+				state.ConflictLogging = testConflictLoggingWithPause(types.Int64Null(), types.Int64Null())
+			},
+			change: func(plan *providerschema.Replication) {
+				plan.ConflictLogging = testConflictLoggingWithPause(types.Int64Null(), types.Int64Null())
+			},
+			want: `{"priority": "medium", "networkUsageLimit": 0}`,
+		},
+		{
 			name:        "removed conflict logging sends an empty object, which clears it",
 			changeState: func(state *providerschema.Replication) { state.ConflictLogging = testConflictLogging() },
 			change:      func(*providerschema.Replication) {},
@@ -1732,4 +2068,179 @@ func TestUpdateReplicationRequest(t *testing.T) {
 			assert.JSONEq(t, tt.want, string(body))
 		})
 	}
+}
+
+func TestReplicationSchemaMemoryThrottler(t *testing.T) {
+	replicationSchema := ReplicationSchema()
+
+	tests := []struct {
+		name           string
+		valid, invalid []int64
+	}{
+		{name: "dcp_flow_control_throttle", valid: []int64{5, 50, 100}, invalid: []int64{4, 101, 0}},
+		{name: "component_events_chan_length", valid: []int64{1000, 5000, 10000}, invalid: []int64{999, 10001, 0}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			attribute, ok := replicationSchema.Attributes[tt.name].(*schema.Int64Attribute)
+			require.True(t, ok, "%s is %T, want *schema.Int64Attribute", tt.name, replicationSchema.Attributes[tt.name])
+			assert.True(t, attribute.Optional && attribute.Computed, "it must be optional and computed")
+			assert.Nil(t, attribute.Default, "a value that is not configured comes from the API")
+
+			// A value that is not configured keeps the state value, null included: the API returns none on a
+			// source older than Couchbase Server 8.5.
+			require.Len(t, attribute.PlanModifiers, 1)
+			assert.Equal(t, int64planmodifier.UseStateForUnknown().Description(t.Context()),
+				attribute.PlanModifiers[0].Description(t.Context()))
+
+			validate := func(value int64) bool {
+				resp := &validator.Int64Response{}
+				for _, v := range attribute.Validators {
+					v.ValidateInt64(t.Context(), validator.Int64Request{ConfigValue: types.Int64Value(value)}, resp)
+				}
+				return !resp.Diagnostics.HasError()
+			}
+			for _, value := range tt.valid {
+				assert.True(t, validate(value), "%d must be accepted", value)
+			}
+			for _, value := range tt.invalid {
+				assert.False(t, validate(value), "%d must be rejected", value)
+			}
+		})
+	}
+}
+
+func TestCreateReplicationRequestMemoryThrottler(t *testing.T) {
+	tests := []struct {
+		name                 string
+		throttle, chanLength types.Int64
+		want                 string
+	}{
+		{name: "values that are not configured are unknown and not sent", throttle: types.Int64Unknown(), chanLength: types.Int64Unknown()},
+		{name: "configured values are sent", throttle: types.Int64Value(50), chanLength: types.Int64Value(5000),
+			want: `{"dcpFlowControlThrottle": 50, "componentEventsChanLength": 5000}`},
+		{name: "one configured value is sent alone", throttle: types.Int64Value(50), chanLength: types.Int64Unknown(),
+			want: `{"dcpFlowControlThrottle": 50}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan := testReplicationRequestModel(t)
+			plan.DcpFlowControlThrottle = tt.throttle
+			plan.ComponentEventsChanLength = tt.chanLength
+
+			got, err := createReplicationRequest(context.Background(), plan)
+			require.NoError(t, err)
+			body, err := json.Marshal(got)
+			require.NoError(t, err)
+			var fields map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(body, &fields))
+
+			sent := map[string]json.RawMessage{}
+			for _, key := range []string{"dcpFlowControlThrottle", "componentEventsChanLength"} {
+				if value, ok := fields[key]; ok {
+					sent[key] = value
+				}
+			}
+			if tt.want == "" {
+				assert.Empty(t, sent)
+				return
+			}
+			sentBody, err := json.Marshal(sent)
+			require.NoError(t, err)
+			assert.JSONEq(t, tt.want, string(sentBody))
+		})
+	}
+}
+
+func TestUpdateReplicationRequestMemoryThrottler(t *testing.T) {
+	tests := []struct {
+		name                           string
+		stateThrottle, stateChanLength types.Int64
+		planThrottle, planChanLength   types.Int64
+		want                           string
+	}{
+		{
+			name:          "values the API does not return stay null and are not sent",
+			stateThrottle: types.Int64Null(), stateChanLength: types.Int64Null(),
+			planThrottle: types.Int64Null(), planChanLength: types.Int64Null(),
+			want: `{"priority": "medium", "networkUsageLimit": 0}`,
+		},
+		{
+			name:          "unchanged values are not sent",
+			stateThrottle: types.Int64Value(50), stateChanLength: types.Int64Value(5000),
+			planThrottle: types.Int64Value(50), planChanLength: types.Int64Value(5000),
+			want: `{"priority": "medium", "networkUsageLimit": 0}`,
+		},
+		{
+			name:          "a changed value is sent alone",
+			stateThrottle: types.Int64Value(100), stateChanLength: types.Int64Value(10000),
+			planThrottle: types.Int64Value(50), planChanLength: types.Int64Value(10000),
+			want: `{"priority": "medium", "networkUsageLimit": 0, "dcpFlowControlThrottle": 50}`,
+		},
+		{
+			name:          "a value set where the state has none is sent",
+			stateThrottle: types.Int64Null(), stateChanLength: types.Int64Null(),
+			planThrottle: types.Int64Null(), planChanLength: types.Int64Value(5000),
+			want: `{"priority": "medium", "networkUsageLimit": 0, "componentEventsChanLength": 5000}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			state := testReplicationRequestModel(t)
+			state.DcpFlowControlThrottle, state.ComponentEventsChanLength = tt.stateThrottle, tt.stateChanLength
+			plan := testReplicationRequestModel(t)
+			plan.DcpFlowControlThrottle, plan.ComponentEventsChanLength = tt.planThrottle, tt.planChanLength
+
+			got, err := updateReplicationRequest(context.Background(), plan, state)
+			require.NoError(t, err)
+			body, err := json.Marshal(got)
+			require.NoError(t, err)
+			assert.JSONEq(t, tt.want, string(body))
+		})
+	}
+}
+
+// TestReplicationMemoryThrottlerPlanWithNullState covers values that are null in state, as on a source older
+// than Couchbase Server 8.5. An update leaves them unknown in the plan, because the API returns values once
+// the source is on 8.5. The request still does not send them.
+func TestReplicationMemoryThrottlerPlanWithNullState(t *testing.T) {
+	ctx := context.Background()
+	stateModel := testReplicationStateModel(t)
+	stateModel.Status = types.StringValue("running")
+	stateModel.DcpFlowControlThrottle = types.Int64Null()
+	stateModel.ComponentEventsChanLength = types.Int64Null()
+	state := replicationStateFrom(t, ctx, stateModel)
+
+	for _, name := range []string{"dcp_flow_control_throttle", "component_events_chan_length"} {
+		attribute, ok := ReplicationSchema().Attributes[name].(*schema.Int64Attribute)
+		require.True(t, ok)
+
+		req := planmodifier.Int64Request{
+			Path:        path.Root(name),
+			State:       state,
+			StateValue:  types.Int64Null(),
+			ConfigValue: types.Int64Null(),
+			PlanValue:   types.Int64Unknown(),
+		}
+		resp := planmodifier.Int64Response{PlanValue: req.PlanValue}
+		for _, modifier := range attribute.PlanModifiers {
+			modifier.PlanModifyInt64(ctx, req, &resp)
+			req.PlanValue = resp.PlanValue
+		}
+		assertNoDiags(t, resp.Diagnostics)
+		assert.True(t, resp.PlanValue.IsUnknown(), "%s: got %s, want unknown: the API may return a value", name, resp.PlanValue)
+	}
+
+	plan := stateModel
+	plan.Priority = types.StringValue("low")
+	plan.DcpFlowControlThrottle = types.Int64Unknown()
+	plan.ComponentEventsChanLength = types.Int64Unknown()
+
+	got, err := updateReplicationRequest(ctx, plan, stateModel)
+	require.NoError(t, err)
+	assert.Nil(t, got.DcpFlowControlThrottle)
+	assert.Nil(t, got.ComponentEventsChanLength)
 }

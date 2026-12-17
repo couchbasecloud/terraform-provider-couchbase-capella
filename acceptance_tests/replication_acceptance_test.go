@@ -81,6 +81,7 @@ func TestAccReplicationResource(t *testing.T) {
 					resource.TestCheckResourceAttr(testAccReplicationReference, "priority", "high"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "network_usage_limit", "0"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "forward_local_only", "false"),
+					testAccCheckReplicationUnsetMemoryThrottler(testAccReplicationReference),
 					resource.TestCheckNoResourceAttr(testAccReplicationReference, "reverse_replication_id"),
 					resource.TestCheckNoResourceAttr(testAccReplicationReference, "mappings.#"),
 					resource.TestCheckNoResourceAttr(testAccReplicationReference, "filter.%"),
@@ -583,6 +584,8 @@ func TestAccReplicationResourceConflictLogging(t *testing.T) {
 					resource.TestCheckResourceAttrPair(testAccReplicationReference, "conflict_logging.logging_rules.inventory.bucket", "couchbase-capella_bucket.log", "id"),
 					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.logging_rules.inventory.collection", "logs.inventory"),
 					resource.TestCheckNoResourceAttr(testAccReplicationReference, "conflict_logging.logging_rules.sales.bucket"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.pause_threshold", "0"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.monitor_duration_in_seconds", "0"),
 				),
 			},
 			testAccReplicationImportStep(),
@@ -621,6 +624,179 @@ func TestAccReplicationResourceConflictLogging(t *testing.T) {
 	})
 }
 
+// TestAccReplicationResourceMemoryThrottler creates a replication with both memory throttler settings,
+// reads them through the data source, imports it, checks that leaving them out of the config keeps the
+// stored values, also when another attribute is updated, and changes them. It needs Couchbase Server 8.5
+// or later.
+func TestAccReplicationResourceMemoryThrottler(t *testing.T) {
+	requireMemoryThrottlerServerVersion(t)
+	requireReplicationAnchor(t)
+	buckets := newReplicationTestBuckets(false)
+	checkValues := func(throttle, chanLength string, withDataSource bool) resource.TestCheckFunc {
+		checks := []resource.TestCheckFunc{
+			resource.TestCheckResourceAttr(testAccReplicationReference, "dcp_flow_control_throttle", throttle),
+			resource.TestCheckResourceAttr(testAccReplicationReference, "component_events_chan_length", chanLength),
+		}
+		if withDataSource {
+			checks = append(checks,
+				resource.TestCheckResourceAttr(testAccReplicationDataSourceReference, "dcp_flow_control_throttle", throttle),
+				resource.TestCheckResourceAttr(testAccReplicationDataSourceReference, "component_events_chan_length", chanLength),
+			)
+		}
+		return resource.ComposeAggregateTestCheckFunc(checks...)
+	}
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		CheckDestroy:             testAccCheckReplicationClustersHealthy(),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: testAccPreConfigWaitForReplicationClusters(t),
+				Config:    testAccReplicationBucketsConfig(buckets),
+				Check:     testAccCheckReplicationClustersHealthy(),
+			},
+			{
+				Config: testAccReplicationConfig(buckets, fmt.Sprintf(replicationMemoryThrottler, 50, 5000)),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					// A create can leave both clusters in the Peering state. Wait before the post-apply refresh.
+					testAccCheckReplicationClustersHealthy(),
+					checkValues("50", "5000", false),
+				),
+			},
+			{
+				// The data source fails while a cluster is not healthy, so it is read only after the wait above.
+				Config: testAccReplicationConfig(buckets, fmt.Sprintf(replicationMemoryThrottler, 50, 5000)) +
+					testAccReplicationDataSourceConfig(),
+				Check: checkValues("50", "5000", true),
+			},
+			testAccReplicationImportStep(),
+			{
+				// Values that are not set keep the ones in state, so there is nothing to change.
+				Config: testAccReplicationConfig(buckets, "") + testAccReplicationDataSourceConfig(),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: checkValues("50", "5000", true),
+			},
+			{
+				// An update that leaves both out keeps the stored values.
+				Config: testAccReplicationConfig(buckets, "  priority = \"low\"") + testAccReplicationDataSourceConfig(),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(testAccReplicationReference, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(testAccReplicationReference, "priority", "low"),
+					checkValues("50", "5000", true),
+				),
+			},
+			{
+				Config: testAccReplicationConfig(buckets, fmt.Sprintf(replicationMemoryThrottler, 100, 10000)) +
+					testAccReplicationDataSourceConfig(),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(testAccReplicationReference, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: checkValues("100", "10000", true),
+			},
+		},
+	})
+}
+
+// TestAccReplicationResourceConflictLoggingPause sets the conflict pause values, reads them through the
+// data source, imports, and checks that the stored values are kept when the config leaves them out, and
+// reset to 0 when conflict_logging is removed and added back without them. It then turns pausing back on, and
+// off with 0 and 0.
+// It needs Couchbase Server 8.0.3 or later.
+func TestAccReplicationResourceConflictLoggingPause(t *testing.T) {
+	requireConflictLoggingPauseServerVersion(t)
+	requireReplicationAnchor(t)
+	buckets := newReplicationTestBuckets(true)
+	buckets.log = randomStringWithPrefix("tf_acc_repl_log_")
+	config := func(conflictLogging string) string {
+		return testAccReplicationConfig(buckets, replicationMobileActive+conflictLogging)
+	}
+	withDataSource := func(conflictLogging string) string {
+		return config(conflictLogging) + testAccReplicationDataSourceConfig()
+	}
+	checkPause := func(threshold, duration string) resource.TestCheckFunc {
+		return resource.ComposeAggregateTestCheckFunc(
+			resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.pause_threshold", threshold),
+			resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.monitor_duration_in_seconds", duration),
+			resource.TestCheckResourceAttr(testAccReplicationDataSourceReference, "conflict_logging.pause_threshold", threshold),
+			resource.TestCheckResourceAttr(testAccReplicationDataSourceReference, "conflict_logging.monitor_duration_in_seconds", duration),
+		)
+	}
+	expectUpdate := resource.ConfigPlanChecks{
+		PreApply: []plancheck.PlanCheck{
+			plancheck.ExpectResourceAction(testAccReplicationReference, plancheck.ResourceActionUpdate),
+		},
+	}
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
+		CheckDestroy:             testAccCheckReplicationClustersHealthy(),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: testAccPreConfigWaitForReplicationClusters(t),
+				Config:    testAccReplicationBucketsConfig(buckets),
+				Check:     testAccCheckReplicationClustersHealthy(),
+			},
+			{
+				Config: config(fmt.Sprintf(replicationConflictLoggingPause, 1000, 60)),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					// A create can leave both clusters in the Peering state. Wait before the post-apply refresh.
+					testAccCheckReplicationClustersHealthy(),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.disabled", "false"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.pause_threshold", "1000"),
+					resource.TestCheckResourceAttr(testAccReplicationReference, "conflict_logging.monitor_duration_in_seconds", "60"),
+				),
+			},
+			{
+				// The data source fails while a cluster is not healthy, so it is read only after the wait above.
+				Config: withDataSource(fmt.Sprintf(replicationConflictLoggingPause, 1000, 60)),
+				Check:  checkPause("1000", "60"),
+			},
+			testAccReplicationImportStep(),
+			{
+				// Values that are not set keep the ones in state, so there is nothing to change.
+				Config: withDataSource(fmt.Sprintf(replicationConflictLogging, "false")),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: checkPause("1000", "60"),
+			},
+			{
+				// Removing conflict_logging clears the configuration, and the API resets the pause values.
+				Config:           withDataSource(""),
+				ConfigPlanChecks: expectUpdate,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckNoResourceAttr(testAccReplicationReference, "conflict_logging.%"),
+					resource.TestCheckNoResourceAttr(testAccReplicationDataSourceReference, "conflict_logging.%"),
+				),
+			},
+			{
+				// Added back without pause values, the block reads the 0 and 0 the API reset them to.
+				Config:           withDataSource(fmt.Sprintf(replicationConflictLogging, "false")),
+				ConfigPlanChecks: expectUpdate,
+				Check:            checkPause("0", "0"),
+			},
+			{
+				Config:           withDataSource(fmt.Sprintf(replicationConflictLoggingPause, 1000, 60)),
+				ConfigPlanChecks: expectUpdate,
+				Check:            checkPause("1000", "60"),
+			},
+			{
+				Config:           withDataSource(fmt.Sprintf(replicationConflictLoggingPause, 0, 0)),
+				ConfigPlanChecks: expectUpdate,
+				Check:            checkPause("0", "0"),
+			},
+		},
+	})
+}
+
 // TestAccReplicationResourceInvalidConfig checks the plan-time validation. It makes no API call.
 func TestAccReplicationResourceInvalidConfig(t *testing.T) {
 	resource.ParallelTest(t, resource.TestCase{
@@ -651,6 +827,21 @@ func TestAccReplicationResourceInvalidConfig(t *testing.T) {
 				Config:      testAccReplicationPlanOnlyConfig(replicationKeyFilterWithoutDeletion),
 				PlanOnly:    true,
 				ExpectError: regexp.MustCompile(`apply_to_deletions\s+=\s+true\s+needs\s+filter.document_exclude_options.deletion\s+=\s+true`),
+			},
+			{
+				Config:      testAccReplicationPlanOnlyConfig(replicationConflictLoggingPauseHalf),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`must\s+both\s+be\s+0,\s+or\s+both\s+be\s+greater\s+than\s+0`),
+			},
+			{
+				Config:      testAccReplicationPlanOnlyConfig(fmt.Sprintf(replicationMemoryThrottlerPlanOnly, 4, 5000)),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`must\s+be\s+between\s+5\s+and\s+100,\s+got:\s+4`),
+			},
+			{
+				Config:      testAccReplicationPlanOnlyConfig(fmt.Sprintf(replicationMemoryThrottlerPlanOnly, 50, 10001)),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`must\s+be\s+between\s+1000\s+and\s+10000,\s+got:\s+10001`),
 			},
 			{
 				Config:      testAccReplicationPlanOnlyConfig(replicationNetworkUsageLimitAboveMax),
@@ -870,6 +1061,38 @@ func testAccPreConfigWaitForReplicationClusters(t *testing.T) func() {
 	}
 }
 
+// requireMemoryThrottlerServerVersion skips a test below Couchbase Server 8.5, which the memory
+// throttler settings need.
+func requireMemoryThrottlerServerVersion(t *testing.T) {
+	t.Helper()
+	if !hasMemoryThrottler() {
+		t.Skipf("the memory throttler settings need Couchbase Server 8.5 or later, and TF_VAR_server_version is %q", globalServerVersion)
+	}
+}
+
+// hasMemoryThrottler reports whether the clusters are on Couchbase Server 8.5 or later.
+func hasMemoryThrottler() bool {
+	majorText, minorText, _ := strings.Cut(globalServerVersion, ".")
+	major, majorErr := strconv.Atoi(majorText)
+	minor, minorErr := strconv.Atoi(minorText)
+	return majorErr == nil && minorErr == nil && (major > 8 || (major == 8 && minor >= 5))
+}
+
+// testAccCheckReplicationUnsetMemoryThrottler checks a replication that never set the memory throttler
+// settings. Couchbase Server 8.5 and later return values for them, and older versions do not have them.
+func testAccCheckReplicationUnsetMemoryThrottler(reference string) resource.TestCheckFunc {
+	if !hasMemoryThrottler() {
+		return resource.ComposeAggregateTestCheckFunc(
+			resource.TestCheckNoResourceAttr(reference, "dcp_flow_control_throttle"),
+			resource.TestCheckNoResourceAttr(reference, "component_events_chan_length"),
+		)
+	}
+	return resource.ComposeAggregateTestCheckFunc(
+		resource.TestCheckResourceAttrSet(reference, "dcp_flow_control_throttle"),
+		resource.TestCheckResourceAttrSet(reference, "component_events_chan_length"),
+	)
+}
+
 // requireConflictLoggingServerVersion skips the test when the clusters are older than Couchbase Server 8.0.
 func requireConflictLoggingServerVersion(t *testing.T) {
 	t.Helper()
@@ -887,6 +1110,17 @@ func requireKeyFilterServerVersion(t *testing.T) {
 	version, err := strconv.ParseFloat(globalServerVersion, 64)
 	if err != nil || version < 7.6 {
 		t.Skipf("the key filter flags need Couchbase Server 7.6.10 or later, and TF_VAR_server_version is %q", globalServerVersion)
+	}
+}
+
+// requireConflictLoggingPauseServerVersion skips a test below Couchbase Server 8.0. The pause values
+// need 8.0.3 or later, but TF_VAR_server_version has no patch level, so an 8.0 cluster older than
+// 8.0.3 fails the test instead of skipping it.
+func requireConflictLoggingPauseServerVersion(t *testing.T) {
+	t.Helper()
+	major, _, _ := strings.Cut(globalServerVersion, ".")
+	if version, err := strconv.Atoi(major); err != nil || version < 8 {
+		t.Skipf("conflict logging pause needs Couchbase Server 8.0.3 or later, and TF_VAR_server_version is %q", globalServerVersion)
 	}
 }
 
@@ -1374,6 +1608,21 @@ const (
   network_usage_limit = 1000001
 `
 
+	replicationMemoryThrottler = `
+  dcp_flow_control_throttle    = %d
+  component_events_chan_length = %d
+`
+
+	replicationMemoryThrottlerPlanOnly = `
+  source_bucket = "c291cmNl"
+  target = {
+    cluster = "ffffffff-aaaa-1414-eeee-000000000000"
+    bucket  = "dGFyZ2V0"
+  }
+  dcp_flow_control_throttle    = %d
+  component_events_chan_length = %d
+`
+
 	replicationNetworkUsageLimitNegative = `
   source_bucket = "c291cmNl"
   target = {
@@ -1422,6 +1671,46 @@ const (
     couchbase-capella_collection.log_default,
     couchbase-capella_collection.log_inventory,
   ]
+`
+
+	replicationConflictLoggingPause = `
+  conflict_logging = {
+    disabled                    = false
+    bucket                      = couchbase-capella_bucket.log.id
+    collection                  = "logs.default"
+    pause_threshold             = %d
+    monitor_duration_in_seconds = %d
+
+    logging_rules = {
+      "inventory"    = { bucket = couchbase-capella_bucket.log.id, collection = "logs.inventory" }
+      "sales"        = {}
+      "sales.orders" = null
+    }
+  }
+
+  depends_on = [
+    couchbase-capella_collection.source_orders,
+    couchbase-capella_collection.target_orders,
+    couchbase-capella_scope.source_inventory,
+    couchbase-capella_scope.target_inventory,
+    couchbase-capella_collection.log_default,
+    couchbase-capella_collection.log_inventory,
+  ]
+`
+
+	replicationConflictLoggingPauseHalf = `
+  source_bucket = "c291cmNl"
+  target = {
+    cluster = "ffffffff-aaaa-1414-eeee-000000000000"
+    bucket  = "dGFyZ2V0"
+  }
+  conflict_logging = {
+    disabled                    = false
+    bucket                      = "bG9ncw=="
+    collection                  = "logs.default"
+    pause_threshold             = 1000
+    monitor_duration_in_seconds = 0
+  }
 `
 
 	replicationConflictLoggingDisabledEmpty = `

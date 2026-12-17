@@ -52,7 +52,9 @@ resource "couchbase-capella_replication_activation_status" "pause_existing_repli
 
 - `audit` (Attributes) Couchbase audit data. (see [below for nested schema](#nestedatt--audit))
 - `changes_left` (Number) - The number of remaining mutations to the replication.
+- `component_events_chan_length` (Number) - The length of the channels that event listeners use to buffer internal events. Null when the source cluster is older than Couchbase Server 8.5.
 - `conflict_logging` (Attributes) - The conflict logging configuration. It is null when conflict logging is not set. (see [below for nested schema](#nestedatt--conflict_logging))
+- `dcp_flow_control_throttle` (Number) - The percentage of the DCP connection buffer, and of the channel that buffers incoming items from the data service, that the replication uses. Null when the source cluster is older than Couchbase Server 8.5.
 - `direction` (String) - Direction specifies the replication flow — whether it's oneWay (source to target only) or twoWay (also from target back to source).
  - **Valid Values**: `oneWay`, `twoWay`
  - **Default**: `oneWay`
@@ -92,6 +94,8 @@ Read-Only:
 - `collection` (String) - The default log collection, as `scope.collection`. It can be empty only when `disabled` is true.
 - `disabled` (Boolean) - True when the configuration is kept, but conflicts are not logged.
 - `logging_rules` (Attributes Map) - Log targets for a source scope or `scope.collection`. A rule with `bucket` and `collection` logs there, `{}` logs to the default, and `null` does not log. (see [below for nested schema](#nestedatt--conflict_logging--logging_rules))
+- `monitor_duration_in_seconds` (Number) - The window, in seconds, over which conflicts are counted against `pause_threshold`. 0 turns the check off. The maximum is 2592000. It takes effect only while conflict logging is enabled. Set it with `pause_threshold`.
+- `pause_threshold` (Number) - The number of conflicts that one source cluster node can see within `monitor_duration_in_seconds` before the replication is paused. 0 turns the check off. The maximum is 2147483647. It takes effect only while conflict logging is enabled. A paused replication stays paused until it is resumed, for example with `couchbase-capella_replication_activation_status`. If the applications causing the conflicts keep writing while it is paused, the documents diverge. Set it with `monitor_duration_in_seconds`. A value above 0 needs Couchbase Server 8.0.3 or later on the source cluster, and on the target cluster of a `twoWay` replication.
 
 <a id="nestedatt--conflict_logging--logging_rules"></a>
 ### Nested Schema for `conflict_logging.logging_rules`

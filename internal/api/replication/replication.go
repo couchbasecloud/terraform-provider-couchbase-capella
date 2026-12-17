@@ -42,6 +42,12 @@ type CreateReplicationRequest struct {
 	// buckets. True fails with 412 on an older source, or an older target of a twoWay replication, and
 	// with 422 when MobileSyncMode is "active". Without cross cluster versioning the create job fails.
 	ForwardLocalOnly *bool `json:"forwardLocalOnly,omitempty"`
+
+	// DcpFlowControlThrottle (5 to 100) and ComponentEventsChanLength (1000 to 10000) lower the memory
+	// XDCR uses. Either one fails with 412 on a source older than Couchbase Server 8.5, or an older
+	// target of a twoWay replication, and with 422 when it is out of range.
+	DcpFlowControlThrottle    *int64 `json:"dcpFlowControlThrottle,omitempty"`
+	ComponentEventsChanLength *int64 `json:"componentEventsChanLength,omitempty"`
 }
 
 // CreateReplicationTarget identifies the target of a replication in a create request.
@@ -130,6 +136,11 @@ type UpdateReplicationRequest struct {
 	// ForwardLocalOnly true fails with 412 when cross cluster versioning is off on a bucket, or when the
 	// source, or the target of a twoWay replication, is older than Couchbase Server 8.0.3.
 	ForwardLocalOnly *bool `json:"forwardLocalOnly,omitempty"`
+
+	// DcpFlowControlThrottle and ComponentEventsChanLength keep their stored values when nil. Either one
+	// fails with 412 on a source older than Couchbase Server 8.5, or an older target of a twoWay replication.
+	DcpFlowControlThrottle    *int64 `json:"dcpFlowControlThrottle,omitempty"`
+	ComponentEventsChanLength *int64 `json:"componentEventsChanLength,omitempty"`
 }
 
 // ConflictLogging is the conflict logging configuration in a create or update request.
@@ -147,6 +158,14 @@ type ConflictLogging struct {
 	// LoggingRules is keyed by a source scope or a source "scope.collection". A nil rule
 	// is sent as null and excludes the namespace from conflict logging.
 	LoggingRules map[string]*ConflictLoggingRule `json:"loggingRules,omitempty"`
+
+	// PauseThreshold and MonitorDurationInSeconds pause the replication when conflicts arrive too
+	// fast. Both are 0, or both are above 0; an omitted one counts as 0 when the other is sent. When
+	// both are omitted, the stored values are kept, except by an empty object, which resets both to 0.
+	// Values above 0 fail with 412 when the source, or the target of a twoWay replication, is older than
+	// Couchbase Server 8.0.3.
+	PauseThreshold           *int64 `json:"pauseThreshold,omitempty"`
+	MonitorDurationInSeconds *int64 `json:"monitorDurationInSeconds,omitempty"`
 }
 
 // ConflictLoggingRule is the log target for one source namespace. An empty rule logs to the
@@ -162,6 +181,10 @@ type GetConflictLogging struct {
 	Bucket       string                          `json:"bucket"`
 	Collection   string                          `json:"collection"`
 	LoggingRules map[string]*ConflictLoggingRule `json:"loggingRules"`
+
+	// PauseThreshold and MonitorDurationInSeconds are nil when the API does not return them.
+	PauseThreshold           *int64 `json:"pauseThreshold"`
+	MonitorDurationInSeconds *int64 `json:"monitorDurationInSeconds"`
 }
 
 // CreateReplicationAsyncResponse is the 202 response of an async create call.
@@ -209,6 +232,11 @@ type GetReplicationResponse struct {
 	ForwardLocalOnly bool `json:"forwardLocalOnly"`
 
 	ConflictLogging *GetConflictLogging `json:"conflictLogging"`
+
+	// DcpFlowControlThrottle and ComponentEventsChanLength are nil when the source cluster is older than
+	// Couchbase Server 8.5, which does not return them.
+	DcpFlowControlThrottle    *int64 `json:"dcpFlowControlThrottle"`
+	ComponentEventsChanLength *int64 `json:"componentEventsChanLength"`
 
 	Audit ReplicationAuditData `json:"audit"`
 }
