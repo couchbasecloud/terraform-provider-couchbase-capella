@@ -1091,8 +1091,9 @@ func filterExpressionsEqual(a, b *providerschema.ReplicationFilterExpressions) b
 	if a == nil || b == nil {
 		return a == nil && b == nil
 	}
-	// A null key filter flag (from a provider version without it) is false, so the filter is not
-	// sent again when nothing changed.
+	// apply_to_deletions and apply_to_expirations are null in state saved by a provider version
+	// without them. ValueBool reads null as false, so that alone doesn't put the filter in the
+	// update request.
 	return a.RegEx.Equal(b.RegEx) && a.SkipRestream.Equal(b.SkipRestream) &&
 		a.ApplyToDeletions.ValueBool() == b.ApplyToDeletions.ValueBool() &&
 		a.ApplyToExpirations.ValueBool() == b.ApplyToExpirations.ValueBool()
