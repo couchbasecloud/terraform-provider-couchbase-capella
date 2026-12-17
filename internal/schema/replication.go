@@ -42,6 +42,14 @@ const (
 // Couchbase Server accepts.
 const ReplicationNetworkUsageLimitMax = 1000000
 
+// The ranges of dcp_flow_control_throttle and component_events_chan_length that Couchbase Server accepts.
+const (
+	ReplicationDCPFlowControlThrottleMin    = 5
+	ReplicationDCPFlowControlThrottleMax    = 100
+	ReplicationComponentEventsChanLengthMin = 1000
+	ReplicationComponentEventsChanLengthMax = 10000
+)
+
 // ReplicationResourceDescription describes the replication resource.
 const ReplicationResourceDescription = "This resource allows you to manage an XDCR replication from a bucket in an " +
 	"operational cluster to a bucket in another cluster.\n\n" +
@@ -51,7 +59,12 @@ const ReplicationResourceDescription = "This resource allows you to manage an XD
 	"deletes the replication on both clusters. The next `terraform plan` then shows the replication as a new " +
 	"resource to create.\n\n" +
 	"**Two-way replications and App Services.** To create an App Service on either cluster of a `twoWay` " +
-	"replication, `mobile_sync_mode` must be `active`. Otherwise, Capella does not allow the App Service to be created."
+	"replication, `mobile_sync_mode` must be `active`. Otherwise, Capella does not allow the App Service to be created.\n\n" +
+	"**Pausing on conflicts.** `conflict_logging.pause_threshold` and `conflict_logging.monitor_duration_in_seconds` " +
+	"pause the replication when conflicts arrive too fast. Set them together. A value that is not set keeps its " +
+	"current value. Set both to 0 to stop pausing. Removing `conflict_logging` also resets both to 0. A paused " +
+	"replication shows `status = \"paused\"` and stays paused until it is resumed, for example with " +
+	"`couchbase-capella_replication_activation_status`."
 
 // Descriptions for attributes that the published OpenAPI spec does not describe, describes for a
 // different object, or describes for API callers rather than Terraform users.
@@ -68,9 +81,34 @@ const (
 	ReplicationDocumentExcludeOptionsDescription = "\n - The kinds of document change that are not replicated."
 	ReplicationExpressionsDescription            = "\n - The filter expression. Only documents that match it are replicated."
 
+	ReplicationExcludeDeletionDescription = "\n - When true, deletions are filtered out. If `expressions.apply_to_deletions` is also true, " +
+		"deletions whose document key matches `expressions.reg_ex` are still replicated.\n - **Default**: `false`"
+	ReplicationExcludeExpirationDescription = "\n - When true, expirations are filtered out. If `expressions.apply_to_expirations` is also true, " +
+		"expirations whose document key matches `expressions.reg_ex` are still replicated.\n - **Default**: `false`"
+
+	ReplicationApplyToDeletionsDescription = "\n - When true, `reg_ex` also applies to deletions, so a deletion is replicated only when " +
+		"its document key matches `reg_ex`. Changing only this attribute does not restart the replication. It applies to new deletions only. " +
+		"It needs `document_exclude_options.deletion` set to true" + replicationApplyToRequirements
+	ReplicationApplyToExpirationsDescription = "\n - When true, `reg_ex` also applies to expirations, so an expiration is replicated only when " +
+		"its document key matches `reg_ex`. Changing only this attribute does not restart the replication. It applies to new expirations only. " +
+		"It needs `document_exclude_options.expiration` set to true" + replicationApplyToRequirements
+	replicationApplyToRequirements = " and a `reg_ex` that uses only the document key: `META().id` comparisons (=, <, <=, >, >=), " +
+		"`REGEXP_CONTAINS(META().id, \"pattern\")`, their NOT forms, and AND and OR, without parentheses. It needs Couchbase Server " +
+		"7.6.10 or a later 7.6 release, or 8.0.1 or later, on the source cluster, and on the target cluster of a `twoWay` " +
+		"replication. On an older cluster, true fails with a 412 error at apply. It defaults to false."
+
 	ReplicationSourceDetailsDescription = "\n - Details of the source of the replication, as returned by the API."
 	ReplicationTargetDetailsDescription = "\n - Details of the target of the replication, as returned by the API."
 
+	ReplicationDCPFlowControlThrottleDescription = "\n - The percentage of the DCP connection buffer, and of the channel that buffers incoming items " +
+		"from the data service, that the replication uses. It must be between 5 and 100. Lower values use less memory, at the " +
+		"cost of throughput. When it is not set, Terraform leaves the current value as it is. " +
+		"It needs Couchbase Server 8.5 or later on the source cluster, and on the target cluster of a `twoWay` replication; " +
+		"on older clusters the apply fails with a 412 error."
+	ReplicationComponentEventsChanLengthDescription = "\n - The length of the channels that event listeners use to buffer internal " +
+		"events. It must be between 1000 and 10000. Lower values use less memory, at the cost of throughput. When it is not set, " +
+		"Terraform leaves the current value as it is. It needs Couchbase Server 8.5 or later on the source cluster, and on the " +
+		"target cluster of a `twoWay` replication; on older clusters the apply fails with a 412 error."
 	ReplicationMobileSyncModeDescription = "\n - Set to `active` so that App Services can run on both the source and the target. " +
 		"`active` needs cross cluster versioning on both buckets. A create with `active` turns on cross cluster versioning, " +
 		"which cannot be turned off. An update does not."
@@ -91,6 +129,14 @@ const (
 	ReplicationConflictLoggingCollectionDescription = "\n - The default log collection, as `scope.collection`. It can be empty only when `disabled` is true."
 	ReplicationLoggingRulesDescription              = "\n - Log targets for a source scope or `scope.collection`. A rule with `bucket` and `collection` " +
 		"logs there, `{}` logs to the default, and `null` does not log."
+	ReplicationPauseThresholdDescription = "\n - The number of conflicts that one source cluster node can see within " +
+		"`monitor_duration_in_seconds` before the replication is paused. 0 turns the check off. The maximum is 2147483647. It takes effect only while conflict " +
+		"logging is enabled. A paused replication stays paused until it is resumed, for example with " +
+		"`couchbase-capella_replication_activation_status`. If the applications causing the conflicts keep writing while it " +
+		"is paused, the documents diverge. Set it with `monitor_duration_in_seconds`. A value above 0 needs " +
+		"Couchbase Server 8.0.3 or later on the source cluster, and on the target cluster of a `twoWay` replication."
+	ReplicationMonitorDurationDescription = "\n - The window, in seconds, over which conflicts are counted against `pause_threshold`. " +
+		"0 turns the check off. The maximum is 2592000. It takes effect only while conflict logging is enabled. Set it with `pause_threshold`."
 	ReplicationLoggingRuleBucketDescription     = "\n - The ID of the log bucket for this rule. Set it with `collection`."
 	ReplicationLoggingRuleCollectionDescription = "\n - The log collection for this rule, as `scope.collection`. Set it with `bucket`."
 
@@ -121,6 +167,11 @@ type Replication struct {
 	MobileSyncMode   types.String                `tfsdk:"mobile_sync_mode"`
 	ForwardLocalOnly types.Bool                  `tfsdk:"forward_local_only"`
 	ConflictLogging  *ReplicationConflictLogging `tfsdk:"conflict_logging"`
+
+	// DcpFlowControlThrottle and ComponentEventsChanLength are null when the source cluster is older
+	// than Couchbase Server 8.5, since the API does not return them.
+	DcpFlowControlThrottle    types.Int64 `tfsdk:"dcp_flow_control_throttle"`
+	ComponentEventsChanLength types.Int64 `tfsdk:"component_events_chan_length"`
 
 	// ReverseReplicationId is only returned by the create job, so it is kept from prior state.
 	ReverseReplicationId types.String `tfsdk:"reverse_replication_id"`
@@ -186,8 +237,10 @@ type ReplicationDocumentExcludeOptions struct {
 
 // ReplicationFilterExpressions is the configured filter.expressions.
 type ReplicationFilterExpressions struct {
-	RegEx        types.String `tfsdk:"reg_ex"`
-	SkipRestream types.Bool   `tfsdk:"skip_restream"`
+	RegEx              types.String `tfsdk:"reg_ex"`
+	SkipRestream       types.Bool   `tfsdk:"skip_restream"`
+	ApplyToDeletions   types.Bool   `tfsdk:"apply_to_deletions"`
+	ApplyToExpirations types.Bool   `tfsdk:"apply_to_expirations"`
 }
 
 // ReplicationConflictLogging is the configured conflict logging of a replication.
@@ -199,6 +252,10 @@ type ReplicationConflictLogging struct {
 	// LoggingRules is a map of ReplicationLoggingRule. A null element means "do not log", and an
 	// element with both fields null means "log to the default".
 	LoggingRules types.Map `tfsdk:"logging_rules"`
+
+	// PauseThreshold and MonitorDurationInSeconds are null when the API does not return them.
+	PauseThreshold           types.Int64 `tfsdk:"pause_threshold"`
+	MonitorDurationInSeconds types.Int64 `tfsdk:"monitor_duration_in_seconds"`
 }
 
 // ReplicationLoggingRule is one element of ReplicationConflictLogging.LoggingRules.
@@ -335,27 +392,29 @@ func NewReplication(
 	}
 
 	return &Replication{
-		Id:                   types.StringValue(resp.Id),
-		OrganizationId:       types.StringValue(organizationId),
-		ProjectId:            types.StringValue(projectId),
-		ClusterId:            types.StringValue(clusterId),
-		SourceBucket:         sourceBucket,
-		Target:               newReplicationTarget(resp.Target, prior.Target),
-		Direction:            types.StringValue(resp.Direction),
-		Priority:             types.StringValue(resp.Priority),
-		NetworkUsageLimit:    types.Int64Value(resp.NetworkUsageLimit),
-		Mappings:             mappings,
-		Filter:               newReplicationFilter(resp.Filter, prior.Filter),
-		MobileSyncMode:       types.StringValue(mobileSyncMode),
-		ForwardLocalOnly:     types.BoolValue(resp.ForwardLocalOnly),
-		ConflictLogging:      conflictLogging,
-		ReverseReplicationId: reverseReplicationId,
-		Status:               types.StringValue(string(resp.Status)),
-		ChangesLeft:          types.Int64Value(resp.ChangesLeft),
-		Error:                replicationError,
-		SourceDetails:        sourceDetails,
-		TargetDetails:        targetDetails,
-		Audit:                audit,
+		Id:                        types.StringValue(resp.Id),
+		OrganizationId:            types.StringValue(organizationId),
+		ProjectId:                 types.StringValue(projectId),
+		ClusterId:                 types.StringValue(clusterId),
+		SourceBucket:              sourceBucket,
+		Target:                    newReplicationTarget(resp.Target, prior.Target),
+		Direction:                 types.StringValue(resp.Direction),
+		Priority:                  types.StringValue(resp.Priority),
+		NetworkUsageLimit:         types.Int64Value(resp.NetworkUsageLimit),
+		Mappings:                  mappings,
+		Filter:                    newReplicationFilter(resp.Filter, prior.Filter),
+		MobileSyncMode:            types.StringValue(mobileSyncMode),
+		ForwardLocalOnly:          types.BoolValue(resp.ForwardLocalOnly),
+		ConflictLogging:           conflictLogging,
+		DcpFlowControlThrottle:    types.Int64PointerValue(resp.DcpFlowControlThrottle),
+		ComponentEventsChanLength: types.Int64PointerValue(resp.ComponentEventsChanLength),
+		ReverseReplicationId:      reverseReplicationId,
+		Status:                    types.StringValue(string(resp.Status)),
+		ChangesLeft:               types.Int64Value(resp.ChangesLeft),
+		Error:                     replicationError,
+		SourceDetails:             sourceDetails,
+		TargetDetails:             targetDetails,
+		Audit:                     audit,
 	}, nil
 }
 
@@ -394,6 +453,7 @@ func newReplicationTarget(target replicationapi.TargetDetails, prior *Replicatio
 
 // newReplicationFilter builds the filter state. GET drops each part of the filter that has only
 // default values, drops the whole filter when both parts are gone, and never returns skipRestream.
+// A key filter flag that GET does not return is false.
 func newReplicationFilter(filter *replicationapi.Filter, prior *ReplicationFilter) *ReplicationFilter {
 	var (
 		apiExcludeOptions   *replicationapi.DocumentExcludeOptions
@@ -444,6 +504,9 @@ func newDocumentExcludeOptions(
 	return nil
 }
 
+// newFilterExpressions builds the expressions state. A key filter flag that GET does not return is false.
+// That happens only on a Couchbase Server that does not have the flags, and the API refuses to set them
+// there with a 412, so a flag that was sent as true always reads back.
 func newFilterExpressions(
 	expressions *replicationapi.FilterExpressions,
 	prior *ReplicationFilterExpressions,
@@ -458,8 +521,10 @@ func newFilterExpressions(
 	}
 
 	return &ReplicationFilterExpressions{
-		RegEx:        types.StringValue(expressions.RegEx),
-		SkipRestream: skipRestream,
+		RegEx:              types.StringValue(expressions.RegEx),
+		SkipRestream:       skipRestream,
+		ApplyToDeletions:   types.BoolValue(expressions.ApplyToDeletions != nil && *expressions.ApplyToDeletions),
+		ApplyToExpirations: types.BoolValue(expressions.ApplyToExpirations != nil && *expressions.ApplyToExpirations),
 	}
 }
 
@@ -480,10 +545,12 @@ func newReplicationConflictLogging(conflictLogging *replicationapi.GetConflictLo
 	}
 
 	return &ReplicationConflictLogging{
-		Disabled:     types.BoolValue(conflictLogging.Disabled),
-		Bucket:       types.StringValue(conflictLogging.Bucket),
-		Collection:   types.StringValue(conflictLogging.Collection),
-		LoggingRules: rules,
+		Disabled:                 types.BoolValue(conflictLogging.Disabled),
+		Bucket:                   types.StringValue(conflictLogging.Bucket),
+		Collection:               types.StringValue(conflictLogging.Collection),
+		LoggingRules:             rules,
+		PauseThreshold:           types.Int64PointerValue(conflictLogging.PauseThreshold),
+		MonitorDurationInSeconds: types.Int64PointerValue(conflictLogging.MonitorDurationInSeconds),
 	}, nil
 }
 

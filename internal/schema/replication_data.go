@@ -13,6 +13,11 @@ const (
 	ReplicationDataMobileSyncModeDescription   = "\n - `active` when App Services can run on both the source and the target, else `off`."
 	ReplicationDataForwardLocalOnlyDescription = "\n - True when the replication sends only the changes made on the source bucket. " +
 		"False when it does not, or when the API does not return the setting."
+	ReplicationDataDCPFlowControlThrottleDescription = "\n - The percentage of the DCP connection buffer, and of the channel that " +
+		"buffers incoming items from the data service, that the replication uses. Null when the source cluster is older than " +
+		"Couchbase Server 8.5."
+	ReplicationDataComponentEventsChanLengthDescription = "\n - The length of the channels that event listeners use to buffer " +
+		"internal events. Null when the source cluster is older than Couchbase Server 8.5."
 	ReplicationDataConflictLoggingDescription = "\n - The conflict logging configuration. It is null when conflict logging is not set."
 	ReplicationDataDisabledDescription        = "\n - True when the configuration is kept, but conflicts are not logged."
 	ReplicationDataRuleBucketDescription      = "\n - The ID of the log bucket for this rule."
@@ -39,6 +44,9 @@ type ReplicationData struct {
 	ForwardLocalOnly  types.Bool                  `tfsdk:"forward_local_only"`
 	ConflictLogging   *ReplicationConflictLogging `tfsdk:"conflict_logging"`
 
+	DcpFlowControlThrottle    types.Int64 `tfsdk:"dcp_flow_control_throttle"`
+	ComponentEventsChanLength types.Int64 `tfsdk:"component_events_chan_length"`
+
 	Status        types.String `tfsdk:"status"`
 	ChangesLeft   types.Int64  `tfsdk:"changes_left"`
 	Error         types.String `tfsdk:"error"`
@@ -55,7 +63,9 @@ type ReplicationDataFilter struct {
 
 // ReplicationDataFilterExpressions is the filter expression of the replication data source.
 type ReplicationDataFilterExpressions struct {
-	RegEx types.String `tfsdk:"reg_ex"`
+	RegEx              types.String `tfsdk:"reg_ex"`
+	ApplyToDeletions   types.Bool   `tfsdk:"apply_to_deletions"`
+	ApplyToExpirations types.Bool   `tfsdk:"apply_to_expirations"`
 }
 
 // NewReplicationData builds the data source state from a GET response. It uses NewReplication with no
@@ -71,26 +81,28 @@ func NewReplicationData(
 	}
 
 	return &ReplicationData{
-		Id:                replication.Id,
-		OrganizationId:    replication.OrganizationId,
-		ProjectId:         replication.ProjectId,
-		ClusterId:         replication.ClusterId,
-		SourceBucket:      replication.SourceBucket,
-		Target:            replication.Target,
-		Direction:         replication.Direction,
-		Priority:          replication.Priority,
-		NetworkUsageLimit: replication.NetworkUsageLimit,
-		Mappings:          replication.Mappings,
-		Filter:            newReplicationDataFilter(replication.Filter),
-		MobileSyncMode:    replication.MobileSyncMode,
-		ForwardLocalOnly:  replication.ForwardLocalOnly,
-		ConflictLogging:   replication.ConflictLogging,
-		Status:            replication.Status,
-		ChangesLeft:       replication.ChangesLeft,
-		Error:             replication.Error,
-		SourceDetails:     replication.SourceDetails,
-		TargetDetails:     replication.TargetDetails,
-		Audit:             replication.Audit,
+		Id:                        replication.Id,
+		OrganizationId:            replication.OrganizationId,
+		ProjectId:                 replication.ProjectId,
+		ClusterId:                 replication.ClusterId,
+		SourceBucket:              replication.SourceBucket,
+		Target:                    replication.Target,
+		Direction:                 replication.Direction,
+		Priority:                  replication.Priority,
+		NetworkUsageLimit:         replication.NetworkUsageLimit,
+		Mappings:                  replication.Mappings,
+		Filter:                    newReplicationDataFilter(replication.Filter),
+		MobileSyncMode:            replication.MobileSyncMode,
+		ForwardLocalOnly:          replication.ForwardLocalOnly,
+		ConflictLogging:           replication.ConflictLogging,
+		DcpFlowControlThrottle:    replication.DcpFlowControlThrottle,
+		ComponentEventsChanLength: replication.ComponentEventsChanLength,
+		Status:                    replication.Status,
+		ChangesLeft:               replication.ChangesLeft,
+		Error:                     replication.Error,
+		SourceDetails:             replication.SourceDetails,
+		TargetDetails:             replication.TargetDetails,
+		Audit:                     replication.Audit,
 	}, nil
 }
 
@@ -101,7 +113,11 @@ func newReplicationDataFilter(filter *ReplicationFilter) *ReplicationDataFilter 
 
 	dataFilter := &ReplicationDataFilter{DocumentExcludeOptions: filter.DocumentExcludeOptions}
 	if filter.Expressions != nil {
-		dataFilter.Expressions = &ReplicationDataFilterExpressions{RegEx: filter.Expressions.RegEx}
+		dataFilter.Expressions = &ReplicationDataFilterExpressions{
+			RegEx:              filter.Expressions.RegEx,
+			ApplyToDeletions:   filter.Expressions.ApplyToDeletions,
+			ApplyToExpirations: filter.Expressions.ApplyToExpirations,
+		}
 	}
 	return dataFilter
 }

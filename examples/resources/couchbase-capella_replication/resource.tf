@@ -50,10 +50,14 @@ resource "couchbase-capella_replication" "mobile_replication" {
 
   mobile_sync_mode = "active"
 
+  # pause_threshold and monitor_duration_in_seconds pause the replication when conflicts arrive too
+  # fast. They need Couchbase Server 8.0.3 or later. Set both, or neither.
   conflict_logging = {
-    disabled   = false
-    bucket     = "Y29uZmxpY3Rsb2dz"
-    collection = "logs.default"
+    disabled                    = false
+    bucket                      = "Y29uZmxpY3Rsb2dz"
+    collection                  = "logs.default"
+    pause_threshold             = 1000
+    monitor_duration_in_seconds = 60
 
     logging_rules = {
       "inventory"       = { bucket = "Y29uZmxpY3Rsb2dz", collection = "logs.inventory" } # log to this target
@@ -81,4 +85,49 @@ resource "couchbase-capella_replication" "forward_local_only_replication" {
 
   direction          = "twoWay"
   forward_local_only = true
+}
+
+# The key expression also applies to deletions and expirations, so only those of documents whose key
+# starts with "airline_" are replicated. Each flag needs its document exclude option set to true, and
+# Couchbase Server 7.6.10 or a later 7.6 release, or 8.0.1 or later, on the source cluster and on the
+# target cluster of a twoWay replication. An older cluster gets a 412 error at apply.
+resource "couchbase-capella_replication" "key_filter_replication" {
+  organization_id = "ffffffff-aaaa-1414-eeee-000000000000"
+  project_id      = "ffffffff-aaaa-1414-eeee-000000000000"
+  cluster_id      = "ffffffff-aaaa-1414-eeee-000000000000"
+  source_bucket   = "dHJhdmVsLXNhbXBsZQ=="
+
+  target = {
+    cluster = "aaaaaaaa-bbbb-1414-eeee-000000000000"
+    bucket  = "dHJhdmVsLXNhbXBsZQ=="
+  }
+
+  filter = {
+    document_exclude_options = {
+      deletion   = true
+      expiration = true
+    }
+    expressions = {
+      reg_ex               = "REGEXP_CONTAINS(META().id, '^airline_')"
+      apply_to_deletions   = true
+      apply_to_expirations = true
+    }
+  }
+}
+
+# The memory throttler settings lower the memory the replication uses, at the cost of throughput. They need
+# Couchbase Server 8.5 or later on the source cluster, and on the target cluster of a twoWay replication.
+resource "couchbase-capella_replication" "memory_throttled_replication" {
+  organization_id = "ffffffff-aaaa-1414-eeee-000000000000"
+  project_id      = "ffffffff-aaaa-1414-eeee-000000000000"
+  cluster_id      = "ffffffff-aaaa-1414-eeee-000000000000"
+  source_bucket   = "dHJhdmVsLXNhbXBsZQ=="
+
+  target = {
+    cluster = "aaaaaaaa-bbbb-1414-eeee-000000000000"
+    bucket  = "dHJhdmVsLXNhbXBsZQ=="
+  }
+
+  dcp_flow_control_throttle    = 50
+  component_events_chan_length = 5000
 }
