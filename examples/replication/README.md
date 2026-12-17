@@ -37,6 +37,60 @@ About the settings:
   - A scope or collection with no entry uses the default `bucket` and `collection`.
 - Removing the `conflict_logging` block clears the configuration.
 
+## Pausing the replication on conflicts
+
+`conflict_logging.pause_threshold` and `conflict_logging.monitor_duration_in_seconds` pause the replication when any source cluster node sees more than `pause_threshold` conflicts within `monitor_duration_in_seconds`. This example does not set them. To use them, add both to the `conflict_logging` block:
+
+```hcl
+conflict_logging = {
+  disabled                    = false
+  bucket                      = var.mobile_replication.log_bucket_id
+  collection                  = "logs.default"
+  pause_threshold             = 1000
+  monitor_duration_in_seconds = 60
+}
+```
+
+- Values above 0 need Couchbase Server 8.0.3 or later on the source cluster, and on the target cluster of a `twoWay` replication. On an older cluster the create or update fails with a 412 error at apply.
+- Set both to 0, or both to a value above 0. Set them together: Terraform rejects one without the other at plan time.
+- They take effect only while conflict logging is enabled.
+- A value that is not set keeps its current value. To stop pausing, set both to 0. Removing the `conflict_logging` block also resets both to 0.
+- A paused replication shows `status = "paused"` and stays paused until it is resumed. If the applications causing the conflicts keep writing while it is paused, the documents diverge. A `couchbase-capella_replication_activation_status` resource with `state = "running"` resumes it at the next apply.
+
+# Forward local only
+
+`replication.forward_local_only` is false in this example. When it is true, the replication sends only the changes made on the source bucket, and not the changes that reached the source bucket from another replication.
+
+**Warning:** use it only in a full mesh of active-active replications that all have the same filter settings. In any other topology, or with different filters, it can cause data loss, because some changes do not reach every bucket. Turning it off again does not send the changes it skipped. Terraform cannot check the other replications in the mesh.
+
+Before you set it to true:
+
+- The source cluster, and the target cluster of a `twoWay` replication, must run Couchbase Server 8.0.3 or later. On an older cluster the API refuses to turn it on, with a 412 error before the request reaches Couchbase Server.
+- Cross cluster versioning must be on for the source and target buckets, and on every other bucket in the mesh. Capella does not turn it on for `forward_local_only`. Without it, an update fails with a 412 error. A create is asynchronous, so it fails when the create job fails, and Terraform shows the job's error.
+- `mobile_sync_mode` must not be `active`. Terraform rejects the combination at plan time.
+
+# Key filter on deletions and expirations
+
+By default, `filter.expressions.reg_ex` applies only to document changes. `document_exclude_options.deletion = true` stops every deletion, and `expiration = true` stops every expiration. To replicate the deletions or expirations of some documents only, set `apply_to_deletions` or `apply_to_expirations` to true in `filter.expressions`. The expression then also applies to them, so a deletion or expiration is replicated only when its document key matches.
+
+```hcl
+filter = {
+  document_exclude_options = {
+    deletion   = true
+    expiration = true
+  }
+  expressions = {
+    reg_ex               = "REGEXP_CONTAINS(META().id, '^airline_')"
+    apply_to_deletions   = true
+    apply_to_expirations = true
+  }
+}
+```
+
+- `apply_to_deletions` needs `document_exclude_options.deletion = true`, and `apply_to_expirations` needs `document_exclude_options.expiration = true`. Terraform checks this at plan time.
+- The expression may use the document key only: `META().id` comparisons, `REGEXP_CONTAINS(META().id, "pattern")`, their `NOT` forms, and `AND` and `OR`. The API rejects any other expression.
+- It needs Couchbase Server 7.6.10 or a later 7.6 release, or 8.0.1 or later, on the source cluster and on the target cluster of a `twoWay` replication. On an older cluster the API refuses the request with a 412 error at apply when either flag is true. Older Servers would otherwise ignore the flags and still drop every deletion or expiration.
+
 # Example Walkthrough
 
 In this example, we are going to do the following.
@@ -68,10 +122,10 @@ Terraform will perform the following actions:
       + changes_left           = (known after apply)
       + cluster_id             = "<cluster_id>"
       + conflict_logging       = {
-          + bucket        = "<log_bucket_id>"
-          + collection    = "logs.default"
-          + disabled      = false
-          + logging_rules = {
+          + bucket                      = "<log_bucket_id>"
+          + collection                  = "logs.default"
+          + disabled                    = false
+          + logging_rules               = {
               + "inventory" = {
                   + bucket     = "<log_bucket_id>"
                   + collection = "logs.inventory"
@@ -79,9 +133,12 @@ Terraform will perform the following actions:
               + "inventory.airline" = {},
                 # (1 unchanged element hidden)
             }
+          + monitor_duration_in_seconds = (known after apply)
+          + pause_threshold             = (known after apply)
         }
       + direction              = "oneWay"
       + error                  = (known after apply)
+      + forward_local_only     = false
       + id                     = (known after apply)
       + mobile_sync_mode       = "active"
       + network_usage_limit    = 0
@@ -115,10 +172,13 @@ Terraform will perform the following actions:
               + ttl        = true
             }
           + expressions              = {
-              + reg_ex        = "REGEXP_CONTAINS(META().id, '^airline_')"
-              + skip_restream = false
+              + apply_to_deletions   = false
+              + apply_to_expirations = false
+              + reg_ex               = "REGEXP_CONTAINS(META().id, '^airline_')"
+              + skip_restream        = false
             }
         }
+      + forward_local_only     = false
       + id                     = (known after apply)
       + mappings               = [
           + {
@@ -162,10 +222,10 @@ Changes to Outputs:
       + changes_left           = (known after apply)
       + cluster_id             = "<cluster_id>"
       + conflict_logging       = {
-          + bucket        = "<log_bucket_id>"
-          + collection    = "logs.default"
-          + disabled      = false
-          + logging_rules = {
+          + bucket                      = "<log_bucket_id>"
+          + collection                  = "logs.default"
+          + disabled                    = false
+          + logging_rules               = {
               + inventory           = {
                   + bucket     = "<log_bucket_id>"
                   + collection = "logs.inventory"
@@ -176,10 +236,13 @@ Changes to Outputs:
                 }
               + "inventory.airport" = null
             }
+          + monitor_duration_in_seconds = (known after apply)
+          + pause_threshold             = (known after apply)
         }
       + direction              = "oneWay"
       + error                  = (known after apply)
       + filter                 = null
+      + forward_local_only     = false
       + id                     = (known after apply)
       + mappings               = null
       + mobile_sync_mode       = "active"
@@ -213,10 +276,13 @@ Changes to Outputs:
               + ttl        = true
             }
           + expressions              = {
-              + reg_ex        = "REGEXP_CONTAINS(META().id, '^airline_')"
-              + skip_restream = false
+              + apply_to_deletions   = false
+              + apply_to_expirations = false
+              + reg_ex               = "REGEXP_CONTAINS(META().id, '^airline_')"
+              + skip_restream        = false
             }
         }
+      + forward_local_only     = false
       + id                     = (known after apply)
       + mappings               = [
           + {
@@ -281,10 +347,10 @@ Terraform will perform the following actions:
       + changes_left           = (known after apply)
       + cluster_id             = "<cluster_id>"
       + conflict_logging       = {
-          + bucket        = "<log_bucket_id>"
-          + collection    = "logs.default"
-          + disabled      = false
-          + logging_rules = {
+          + bucket                      = "<log_bucket_id>"
+          + collection                  = "logs.default"
+          + disabled                    = false
+          + logging_rules               = {
               + "inventory" = {
                   + bucket     = "<log_bucket_id>"
                   + collection = "logs.inventory"
@@ -292,9 +358,12 @@ Terraform will perform the following actions:
               + "inventory.airline" = {},
                 # (1 unchanged element hidden)
             }
+          + monitor_duration_in_seconds = (known after apply)
+          + pause_threshold             = (known after apply)
         }
       + direction              = "oneWay"
       + error                  = (known after apply)
+      + forward_local_only     = false
       + id                     = (known after apply)
       + mobile_sync_mode       = "active"
       + network_usage_limit    = 0
@@ -328,10 +397,13 @@ Terraform will perform the following actions:
               + ttl        = true
             }
           + expressions              = {
-              + reg_ex        = "REGEXP_CONTAINS(META().id, '^airline_')"
-              + skip_restream = false
+              + apply_to_deletions   = false
+              + apply_to_expirations = false
+              + reg_ex               = "REGEXP_CONTAINS(META().id, '^airline_')"
+              + skip_restream        = false
             }
         }
+      + forward_local_only     = false
       + id                     = (known after apply)
       + mappings               = [
           + {
@@ -375,10 +447,10 @@ Changes to Outputs:
       + changes_left           = (known after apply)
       + cluster_id             = "<cluster_id>"
       + conflict_logging       = {
-          + bucket        = "<log_bucket_id>"
-          + collection    = "logs.default"
-          + disabled      = false
-          + logging_rules = {
+          + bucket                      = "<log_bucket_id>"
+          + collection                  = "logs.default"
+          + disabled                    = false
+          + logging_rules               = {
               + inventory           = {
                   + bucket     = "<log_bucket_id>"
                   + collection = "logs.inventory"
@@ -389,10 +461,13 @@ Changes to Outputs:
                 }
               + "inventory.airport" = null
             }
+          + monitor_duration_in_seconds = (known after apply)
+          + pause_threshold             = (known after apply)
         }
       + direction              = "oneWay"
       + error                  = (known after apply)
       + filter                 = null
+      + forward_local_only     = false
       + id                     = (known after apply)
       + mappings               = null
       + mobile_sync_mode       = "active"
@@ -426,10 +501,13 @@ Changes to Outputs:
               + ttl        = true
             }
           + expressions              = {
-              + reg_ex        = "REGEXP_CONTAINS(META().id, '^airline_')"
-              + skip_restream = false
+              + apply_to_deletions   = false
+              + apply_to_expirations = false
+              + reg_ex               = "REGEXP_CONTAINS(META().id, '^airline_')"
+              + skip_restream        = false
             }
         }
+      + forward_local_only     = false
       + id                     = (known after apply)
       + mappings               = [
           + {
@@ -537,10 +615,13 @@ new_mobile_replication = {
       }
       "inventory.airport" = null /* object */
     })
+    "monitor_duration_in_seconds" = 0
+    "pause_threshold" = 0
   }
   "direction" = "oneWay"
   "error" = tostring(null)
   "filter" = null /* object */
+  "forward_local_only" = false
   "id" = "<mobile_replication_id>"
   "mappings" = toset(null) /* of object */
   "mobile_sync_mode" = "active"
@@ -606,10 +687,13 @@ new_replication = {
       "ttl" = true
     }
     "expressions" = {
+      "apply_to_deletions" = false
+      "apply_to_expirations" = false
       "reg_ex" = "REGEXP_CONTAINS(META().id, '^airline_')"
       "skip_restream" = false
     }
   }
+  "forward_local_only" = false
   "id" = "<replication_id>"
   "mappings" = toset([
     {
@@ -700,10 +784,13 @@ $ terraform output new_replication
       "ttl" = true
     }
     "expressions" = {
+      "apply_to_deletions" = false
+      "apply_to_expirations" = false
       "reg_ex" = "REGEXP_CONTAINS(META().id, '^airline_')"
       "skip_restream" = false
     }
   }
+  "forward_local_only" = false
   "id" = "<replication_id>"
   "mappings" = toset([
     {
@@ -797,10 +884,13 @@ $ terraform output new_mobile_replication
       }
       "inventory.airport" = null /* object */
     })
+    "monitor_duration_in_seconds" = 0
+    "pause_threshold" = 0
   }
   "direction" = "oneWay"
   "error" = tostring(null)
   "filter" = null /* object */
+  "forward_local_only" = false
   "id" = "<mobile_replication_id>"
   "mappings" = toset(null) /* of object */
   "mobile_sync_mode" = "active"
@@ -953,7 +1043,7 @@ Terraform will perform the following actions:
       ~ priority               = "high" -> "low"
       + reverse_replication_id = (known after apply)
       ~ status                 = "running" -> (known after apply)
-        # (12 unchanged attributes hidden)
+        # (13 unchanged attributes hidden)
     }
 
 Plan: 0 to add, 1 to change, 0 to destroy.
@@ -967,7 +1057,7 @@ Changes to Outputs:
       ~ priority               = "high" -> "low"
       + reverse_replication_id = (known after apply)
       ~ status                 = "running" -> (known after apply)
-        # (13 unchanged attributes hidden)
+        # (14 unchanged attributes hidden)
     }
 
 Do you want to perform these actions?
@@ -1007,10 +1097,13 @@ new_mobile_replication = {
       }
       "inventory.airport" = null /* object */
     })
+    "monitor_duration_in_seconds" = 0
+    "pause_threshold" = 0
   }
   "direction" = "oneWay"
   "error" = tostring(null)
   "filter" = null /* object */
+  "forward_local_only" = false
   "id" = "<mobile_replication_id>"
   "mappings" = toset(null) /* of object */
   "mobile_sync_mode" = "active"
@@ -1076,10 +1169,13 @@ new_replication = {
       "ttl" = true
     }
     "expressions" = {
+      "apply_to_deletions" = false
+      "apply_to_expirations" = false
       "reg_ex" = "REGEXP_CONTAINS(META().id, '^airline_')"
       "skip_restream" = false
     }
   }
+  "forward_local_only" = false
   "id" = "<replication_id>"
   "mappings" = toset([
     {
@@ -1169,14 +1265,14 @@ Terraform will perform the following actions:
   ~ resource "couchbase-capella_replication" "new_mobile_replication" {
       ~ changes_left           = 0 -> (known after apply)
       ~ conflict_logging       = {
-          ~ disabled      = false -> true
-            # (3 unchanged attributes hidden)
+          ~ disabled                    = false -> true
+            # (5 unchanged attributes hidden)
         }
       + error                  = (known after apply)
         id                     = "<mobile_replication_id>"
       + reverse_replication_id = (known after apply)
       ~ status                 = "running" -> (known after apply)
-        # (12 unchanged attributes hidden)
+        # (13 unchanged attributes hidden)
     }
 
 Plan: 0 to add, 1 to change, 0 to destroy.
@@ -1185,14 +1281,14 @@ Changes to Outputs:
   ~ new_mobile_replication = {
       ~ changes_left           = 0 -> (known after apply)
       ~ conflict_logging       = {
-          ~ disabled      = false -> true
-            # (3 unchanged attributes hidden)
+          ~ disabled                    = false -> true
+            # (5 unchanged attributes hidden)
         }
       + error                  = (known after apply)
         id                     = "<mobile_replication_id>"
       + reverse_replication_id = (known after apply)
       ~ status                 = "running" -> (known after apply)
-        # (14 unchanged attributes hidden)
+        # (15 unchanged attributes hidden)
     }
 
 Do you want to perform these actions?
@@ -1232,10 +1328,13 @@ new_mobile_replication = {
       }
       "inventory.airport" = null /* object */
     })
+    "monitor_duration_in_seconds" = 0
+    "pause_threshold" = 0
   }
   "direction" = "oneWay"
   "error" = tostring(null)
   "filter" = null /* object */
+  "forward_local_only" = false
   "id" = "<mobile_replication_id>"
   "mappings" = toset(null) /* of object */
   "mobile_sync_mode" = "active"
@@ -1301,10 +1400,13 @@ new_replication = {
       "ttl" = true
     }
     "expressions" = {
+      "apply_to_deletions" = false
+      "apply_to_expirations" = false
       "reg_ex" = "REGEXP_CONTAINS(META().id, '^airline_')"
       "skip_restream" = false
     }
   }
+  "forward_local_only" = false
   "id" = "<replication_id>"
   "mappings" = toset([
     {
@@ -1398,10 +1500,10 @@ Terraform will perform the following actions:
       - changes_left        = 0 -> null
       - cluster_id          = "<cluster_id>" -> null
       - conflict_logging    = {
-          - bucket        = "<log_bucket_id>" -> null
-          - collection    = "logs.default" -> null
-          - disabled      = true -> null
-          - logging_rules = {
+          - bucket                      = "<log_bucket_id>" -> null
+          - collection                  = "logs.default" -> null
+          - disabled                    = true -> null
+          - logging_rules               = {
               - "inventory" = {
                   - bucket     = "<log_bucket_id>" -> null
                   - collection = "logs.inventory" -> null
@@ -1409,8 +1511,11 @@ Terraform will perform the following actions:
               - "inventory.airline" = {},
                 # (1 unchanged element hidden)
             } -> null
+          - monitor_duration_in_seconds = 0 -> null
+          - pause_threshold             = 0 -> null
         } -> null
       - direction           = "oneWay" -> null
+      - forward_local_only  = false -> null
       - id                  = "<mobile_replication_id>" -> null
       - mobile_sync_mode    = "active" -> null
       - network_usage_limit = 0 -> null
@@ -1474,10 +1579,13 @@ Terraform will perform the following actions:
               - ttl        = true -> null
             } -> null
           - expressions              = {
-              - reg_ex        = "REGEXP_CONTAINS(META().id, '^airline_')" -> null
-              - skip_restream = false -> null
+              - apply_to_deletions   = false -> null
+              - apply_to_expirations = false -> null
+              - reg_ex               = "REGEXP_CONTAINS(META().id, '^airline_')" -> null
+              - skip_restream        = false -> null
             } -> null
         } -> null
+      - forward_local_only  = false -> null
       - id                  = "<replication_id>" -> null
       - mappings            = [
           - {
@@ -1552,10 +1660,10 @@ Changes to Outputs:
       - changes_left           = 0
       - cluster_id             = "<cluster_id>"
       - conflict_logging       = {
-          - bucket        = "<log_bucket_id>"
-          - collection    = "logs.default"
-          - disabled      = true
-          - logging_rules = {
+          - bucket                      = "<log_bucket_id>"
+          - collection                  = "logs.default"
+          - disabled                    = true
+          - logging_rules               = {
               - inventory           = {
                   - bucket     = "<log_bucket_id>"
                   - collection = "logs.inventory"
@@ -1566,10 +1674,13 @@ Changes to Outputs:
                 }
               - "inventory.airport" = null
             }
+          - monitor_duration_in_seconds = 0
+          - pause_threshold             = 0
         }
       - direction              = "oneWay"
       - error                  = null
       - filter                 = null
+      - forward_local_only     = false
       - id                     = "<mobile_replication_id>"
       - mappings               = null
       - mobile_sync_mode       = "active"
@@ -1635,10 +1746,13 @@ Changes to Outputs:
               - ttl        = true
             }
           - expressions              = {
-              - reg_ex        = "REGEXP_CONTAINS(META().id, '^airline_')"
-              - skip_restream = false
+              - apply_to_deletions   = false
+              - apply_to_expirations = false
+              - reg_ex               = "REGEXP_CONTAINS(META().id, '^airline_')"
+              - skip_restream        = false
             }
         }
+      - forward_local_only     = false
       - id                     = "<replication_id>"
       - mappings               = [
           - {

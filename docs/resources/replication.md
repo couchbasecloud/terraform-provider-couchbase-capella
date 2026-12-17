@@ -7,6 +7,7 @@ description: |-
   Some changes replace the replication. A change to source_bucket, target (including target.type) or direction cannot be applied in place, so Terraform deletes the replication and creates a new one.
   Turning off a cluster removes its replications. When the source or target cluster is turned off, Capella deletes the replication on both clusters. The next terraform plan then shows the replication as a new resource to create.
   Two-way replications and App Services. To create an App Service on either cluster of a twoWay replication, mobile_sync_mode must be active. Otherwise, Capella does not allow the App Service to be created.
+  Pausing on conflicts. conflict_logging.pause_threshold and conflict_logging.monitor_duration_in_seconds pause the replication when conflicts arrive too fast. Set them together. A value that is not set keeps its current value. Set both to 0 to stop pausing. Removing conflict_logging also resets both to 0. A paused replication shows status = "paused" and stays paused until it is resumed, for example with couchbase-capella_replication_activation_status.
 ---
 
 # couchbase-capella_replication (Resource)
@@ -18,6 +19,8 @@ This resource allows you to manage an XDCR replication from a bucket in an opera
 **Turning off a cluster removes its replications.** When the source or target cluster is turned off, Capella deletes the replication on both clusters. The next `terraform plan` then shows the replication as a new resource to create.
 
 **Two-way replications and App Services.** To create an App Service on either cluster of a `twoWay` replication, `mobile_sync_mode` must be `active`. Otherwise, Capella does not allow the App Service to be created.
+
+**Pausing on conflicts.** `conflict_logging.pause_threshold` and `conflict_logging.monitor_duration_in_seconds` pause the replication when conflicts arrive too fast. Set them together. A value that is not set keeps its current value. Set both to 0 to stop pausing. Removing `conflict_logging` also resets both to 0. A paused replication shows `status = "paused"` and stays paused until it is resumed, for example with `couchbase-capella_replication_activation_status`.
 
 ## Example Usage
 
@@ -74,15 +77,67 @@ resource "couchbase-capella_replication" "mobile_replication" {
 
   mobile_sync_mode = "active"
 
+  # pause_threshold and monitor_duration_in_seconds pause the replication when conflicts arrive too
+  # fast. They need Couchbase Server 8.0.3 or later. Set both, or neither.
   conflict_logging = {
-    disabled   = false
-    bucket     = "Y29uZmxpY3Rsb2dz"
-    collection = "logs.default"
+    disabled                    = false
+    bucket                      = "Y29uZmxpY3Rsb2dz"
+    collection                  = "logs.default"
+    pause_threshold             = 1000
+    monitor_duration_in_seconds = 60
 
     logging_rules = {
       "inventory"       = { bucket = "Y29uZmxpY3Rsb2dz", collection = "logs.inventory" } # log to this target
       "sales"           = {}                                                             # log to the default
       "agents.partners" = null                                                           # do not log
+    }
+  }
+}
+
+# Forward local only sends only the changes made on the source bucket. Use it only in a full mesh of
+# active-active replications with the same filters on every replication, or it can cause data loss.
+# It needs Couchbase Server 8.0.3 or later on the source cluster, and on the
+# target cluster of a twoWay replication, and cross cluster versioning on both buckets, which the create
+# does not turn on. It cannot be used with mobile_sync_mode = "active".
+resource "couchbase-capella_replication" "forward_local_only_replication" {
+  organization_id = "ffffffff-aaaa-1414-eeee-000000000000"
+  project_id      = "ffffffff-aaaa-1414-eeee-000000000000"
+  cluster_id      = "ffffffff-aaaa-1414-eeee-000000000000"
+  source_bucket   = "dHJhdmVsLXNhbXBsZQ=="
+
+  target = {
+    cluster = "aaaaaaaa-bbbb-1414-eeee-000000000000"
+    bucket  = "dHJhdmVsLXNhbXBsZQ=="
+  }
+
+  direction          = "twoWay"
+  forward_local_only = true
+}
+
+# The key expression also applies to deletions and expirations, so only those of documents whose key
+# starts with "airline_" are replicated. Each flag needs its document exclude option set to true, and
+# Couchbase Server 7.6.10 or a later 7.6 release, or 8.0.1 or later, on the source cluster and on the
+# target cluster of a twoWay replication. An older cluster gets a 412 error at apply.
+resource "couchbase-capella_replication" "key_filter_replication" {
+  organization_id = "ffffffff-aaaa-1414-eeee-000000000000"
+  project_id      = "ffffffff-aaaa-1414-eeee-000000000000"
+  cluster_id      = "ffffffff-aaaa-1414-eeee-000000000000"
+  source_bucket   = "dHJhdmVsLXNhbXBsZQ=="
+
+  target = {
+    cluster = "aaaaaaaa-bbbb-1414-eeee-000000000000"
+    bucket  = "dHJhdmVsLXNhbXBsZQ=="
+  }
+
+  filter = {
+    document_exclude_options = {
+      deletion   = true
+      expiration = true
+    }
+    expressions = {
+      reg_ex               = "REGEXP_CONTAINS(META().id, '^airline_')"
+      apply_to_deletions   = true
+      apply_to_expirations = true
     }
   }
 }
@@ -106,6 +161,7 @@ resource "couchbase-capella_replication" "mobile_replication" {
  - **Valid Values**: `oneWay`, `twoWay`
  - **Default**: `oneWay`
 - `filter` (Attributes) - Filter contains the replication settings which are passed to the Couchbase server API while creating a replication. (see [below for nested schema](#nestedatt--filter))
+- `forward_local_only` (Boolean) - Set to true so that the replication sends only the changes made on the source bucket, not the changes that reached it by replication from another bucket. **Warning:** use it only in a full-mesh, active-active topology where every replication in the mesh has the same filter settings. In any other topology, or with different filters, it can cause data loss, because some changes do not reach every bucket. Turning it off again does not send the changes it skipped. It needs Couchbase Server 8.0.3 or later on the source cluster, and on the target cluster of a `twoWay` replication, and cross cluster versioning on both the source and the target bucket, which Capella does not turn on for it. On an older cluster, turning it on fails with a 412 error at apply. It cannot be used with `mobile_sync_mode = "active"`. On a `twoWay` replication it applies to both directions. It defaults to false, so removing it from the configuration turns it off.
 - `mappings` (Attributes Set) - Defines mappings from source to target scopes and collections. This field is only required if you are replicating specific scopes and collections. Note: If the collections array is empty or omitted, it implies all collections under that scope would be replicated. (see [below for nested schema](#nestedatt--mappings))
 - `mobile_sync_mode` (String) - Set to `active` so that App Services can run on both the source and the target. `active` needs cross cluster versioning on both buckets. A create with `active` turns on cross cluster versioning, which cannot be turned off. An update does not.
 - `network_usage_limit` (Number) - Network usage limit in MiB per second. 0 means unlimited. The maximum is 1000000.
@@ -153,6 +209,8 @@ Required:
 Optional:
 
 - `logging_rules` (Attributes Map) - Log targets for a source scope or `scope.collection`. A rule with `bucket` and `collection` logs there, `{}` logs to the default, and `null` does not log. (see [below for nested schema](#nestedatt--conflict_logging--logging_rules))
+- `monitor_duration_in_seconds` (Number) - The window, in seconds, over which conflicts are counted against `pause_threshold`. 0 turns the check off. The maximum is 2592000. It takes effect only while conflict logging is enabled. Set it with `pause_threshold`.
+- `pause_threshold` (Number) - The number of conflicts that one source cluster node can see within `monitor_duration_in_seconds` before the replication is paused. 0 turns the check off. The maximum is 2147483647. It takes effect only while conflict logging is enabled. A paused replication stays paused until it is resumed, for example with `couchbase-capella_replication_activation_status`. If the applications causing the conflicts keep writing while it is paused, the documents diverge. Set it with `monitor_duration_in_seconds`. A value above 0 needs Couchbase Server 8.0.3 or later on the source cluster, and on the target cluster of a `twoWay` replication.
 
 <a id="nestedatt--conflict_logging--logging_rules"></a>
 ### Nested Schema for `conflict_logging.logging_rules`
@@ -179,9 +237,9 @@ Optional:
 
 - `binary` (Boolean) - When true, binary documents are filtered.
  - **Default**: `false`
-- `deletion` (Boolean) - When true, deletions are filtered out.
+- `deletion` (Boolean) - When true, deletions are filtered out. If `expressions.apply_to_deletions` is also true, deletions whose document key matches `expressions.reg_ex` are still replicated.
  - **Default**: `false`
-- `expiration` (Boolean) - When true, expirations are filtered out.
+- `expiration` (Boolean) - When true, expirations are filtered out. If `expressions.apply_to_expirations` is also true, expirations whose document key matches `expressions.reg_ex` are still replicated.
  - **Default**: `false`
 - `ttl` (Boolean) - When true, TTL value is removed from the replicated documents.
  - **Default**: `false`
@@ -196,6 +254,8 @@ Required:
 
 Optional:
 
+- `apply_to_deletions` (Boolean) - When true, `reg_ex` also applies to deletions, so a deletion is replicated only when its document key matches `reg_ex`. Changing only this attribute does not restart the replication. It applies to new deletions only. It needs `document_exclude_options.deletion` set to true and a `reg_ex` that uses only the document key: `META().id` comparisons (=, <, <=, >, >=), `REGEXP_CONTAINS(META().id, "pattern")`, their NOT forms, and AND and OR, without parentheses. It needs Couchbase Server 7.6.10 or a later 7.6 release, or 8.0.1 or later, on the source cluster, and on the target cluster of a `twoWay` replication. On an older cluster, true fails with a 412 error at apply. It defaults to false.
+- `apply_to_expirations` (Boolean) - When true, `reg_ex` also applies to expirations, so an expiration is replicated only when its document key matches `reg_ex`. Changing only this attribute does not restart the replication. It applies to new expirations only. It needs `document_exclude_options.expiration` set to true and a `reg_ex` that uses only the document key: `META().id` comparisons (=, <, <=, >, >=), `REGEXP_CONTAINS(META().id, "pattern")`, their NOT forms, and AND and OR, without parentheses. It needs Couchbase Server 7.6.10 or a later 7.6 release, or 8.0.1 or later, on the source cluster, and on the target cluster of a `twoWay` replication. On an older cluster, true fails with a 412 error at apply. It defaults to false.
 - `skip_restream` (Boolean) - If true, updated filter applies only to new mutations. If false, replication restarts with updated filter.
  - **Default**: `false`
 

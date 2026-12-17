@@ -39,6 +39,10 @@ func ReplicationSchema() schema.Schema {
 	capellaschema.AddAttr(attrs, "mobile_sync_mode", replicationBuilder, mobileSyncMode)
 	mobileSyncMode.MarkdownDescription = capellaschema.ReplicationDataMobileSyncModeDescription
 
+	forwardLocalOnly := computedBool()
+	capellaschema.AddAttr(attrs, "forward_local_only", replicationBuilder, forwardLocalOnly)
+	forwardLocalOnly.MarkdownDescription = capellaschema.ReplicationDataForwardLocalOnlyDescription
+
 	conflictLogging := computedConflictLoggingAttribute()
 	capellaschema.AddAttr(attrs, "conflict_logging", replicationBuilder, conflictLogging)
 	conflictLogging.MarkdownDescription = capellaschema.ReplicationDataConflictLoggingDescription
@@ -93,13 +97,23 @@ func computedReplicationMappingsAttribute() *schema.SetNestedAttribute {
 
 func computedReplicationFilterAttribute() *schema.SingleNestedAttribute {
 	excludeAttrs := make(map[string]schema.Attribute)
-	capellaschema.AddAttr(excludeAttrs, "deletion", replicationBuilder, computedBool())
-	capellaschema.AddAttr(excludeAttrs, "expiration", replicationBuilder, computedBool())
+	excludeDeletion := computedBool()
+	capellaschema.AddAttr(excludeAttrs, "deletion", replicationBuilder, excludeDeletion)
+	excludeDeletion.MarkdownDescription = capellaschema.ReplicationExcludeDeletionDescription
+	excludeExpiration := computedBool()
+	capellaschema.AddAttr(excludeAttrs, "expiration", replicationBuilder, excludeExpiration)
+	excludeExpiration.MarkdownDescription = capellaschema.ReplicationExcludeExpirationDescription
 	capellaschema.AddAttr(excludeAttrs, "ttl", replicationBuilder, computedBool())
 	capellaschema.AddAttr(excludeAttrs, "binary", replicationBuilder, computedBool())
 
 	expressionAttrs := make(map[string]schema.Attribute)
 	capellaschema.AddAttr(expressionAttrs, "reg_ex", replicationBuilder, computedString())
+	applyToDeletions := computedBool()
+	capellaschema.AddAttr(expressionAttrs, "apply_to_deletions", replicationBuilder, applyToDeletions)
+	applyToDeletions.MarkdownDescription = capellaschema.ReplicationApplyToDeletionsDescription
+	applyToExpirations := computedBool()
+	capellaschema.AddAttr(expressionAttrs, "apply_to_expirations", replicationBuilder, applyToExpirations)
+	applyToExpirations.MarkdownDescription = capellaschema.ReplicationApplyToExpirationsDescription
 
 	filterAttrs := make(map[string]schema.Attribute)
 	documentExcludeOptions := &schema.SingleNestedAttribute{
@@ -153,6 +167,13 @@ func computedConflictLoggingAttribute() *schema.SingleNestedAttribute {
 	}
 	capellaschema.AddAttr(conflictLoggingAttrs, "logging_rules", replicationBuilder, loggingRules)
 	loggingRules.MarkdownDescription = capellaschema.ReplicationLoggingRulesDescription
+
+	pauseThreshold := computedInt64()
+	capellaschema.AddAttr(conflictLoggingAttrs, "pause_threshold", replicationBuilder, pauseThreshold)
+	pauseThreshold.MarkdownDescription = capellaschema.ReplicationPauseThresholdDescription
+	monitorDuration := computedInt64()
+	capellaschema.AddAttr(conflictLoggingAttrs, "monitor_duration_in_seconds", replicationBuilder, monitorDuration)
+	monitorDuration.MarkdownDescription = capellaschema.ReplicationMonitorDurationDescription
 
 	return &schema.SingleNestedAttribute{
 		Computed:   true,

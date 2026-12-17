@@ -13,6 +13,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
@@ -106,6 +107,10 @@ func (r *Replication) ValidateConfig(ctx context.Context, req resource.ValidateC
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("mappings"), &mappings)...)
 	var conflictLogging types.Object
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("conflict_logging"), &conflictLogging)...)
+	var mobileSyncMode types.String
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("mobile_sync_mode"), &mobileSyncMode)...)
+	var forwardLocalOnly types.Bool
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("forward_local_only"), &forwardLocalOnly)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -135,8 +140,60 @@ func (r *Replication) ValidateConfig(ctx context.Context, req resource.ValidateC
 		)
 	}
 
+	if forwardLocalOnly.ValueBool() && mobileSyncMode.ValueString() == providerschema.ReplicationMobileSyncModeActive {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("forward_local_only"),
+			"Invalid Replication Configuration",
+			"forward_local_only = true cannot be used with mobile_sync_mode = \"active\". Set one of them back to its default.",
+		)
+	}
+
 	validateMappingsConfig(ctx, mappings, &resp.Diagnostics)
+	validateFilterConfig(ctx, req.Config, &resp.Diagnostics)
 	validateConflictLoggingConfig(ctx, conflictLogging, &resp.Diagnostics)
+}
+
+// validateFilterConfig rejects a key filter flag whose document exclude option is not true. A value
+// that is not known yet is not checked. reg_ex is required by the schema, so it is not checked here.
+//
+// Each value is read by its path, so a filter part that is not known yet (a module output, say) is
+// skipped instead of failing the conversion to a struct. A value under a null part is null, which means
+// false. The framework also returns null under an unknown part, so the parts are checked first.
+func validateFilterConfig(ctx context.Context, config tfsdk.Config, diags *diag.Diagnostics) {
+	expressionsPath := path.Root("filter").AtName("expressions")
+	excludeOptionsPath := path.Root("filter").AtName("document_exclude_options")
+
+	var filter, expressions, excludeOptions types.Object
+	var readDiags diag.Diagnostics
+	readDiags.Append(config.GetAttribute(ctx, path.Root("filter"), &filter)...)
+	readDiags.Append(config.GetAttribute(ctx, expressionsPath, &expressions)...)
+	readDiags.Append(config.GetAttribute(ctx, excludeOptionsPath, &excludeOptions)...)
+	if readDiags.HasError() {
+		diags.Append(readDiags...)
+		return
+	}
+	if filter.IsUnknown() || expressions.IsUnknown() || excludeOptions.IsUnknown() {
+		return
+	}
+
+	for _, check := range []struct{ flag, option string }{
+		{flag: "apply_to_deletions", option: "deletion"},
+		{flag: "apply_to_expirations", option: "expiration"},
+	} {
+		var flag, option types.Bool
+		var readDiags diag.Diagnostics
+		readDiags.Append(config.GetAttribute(ctx, expressionsPath.AtName(check.flag), &flag)...)
+		readDiags.Append(config.GetAttribute(ctx, excludeOptionsPath.AtName(check.option), &option)...)
+		if readDiags.HasError() {
+			diags.Append(readDiags...)
+			return
+		}
+
+		if flag.ValueBool() && !option.IsUnknown() && !option.ValueBool() {
+			diags.AddAttributeError(expressionsPath.AtName(check.flag), "Invalid Replication Filter",
+				fmt.Sprintf("filter.expressions.%s = true needs filter.document_exclude_options.%s = true.", check.flag, check.option))
+		}
+	}
 }
 
 // validateMappingsConfig rejects mappings that map the same scope or collection more than once.
@@ -275,6 +332,8 @@ func validateConflictLoggingConfig(ctx context.Context, value types.Object, diag
 			fmt.Sprintf("conflict_logging.collection %q must be in the format \"scope.collection\".", conflictLogging.Collection.ValueString()))
 	}
 
+	validateConflictLoggingPauseConfig(conflictLogging, root, diags)
+
 	if conflictLogging.LoggingRules.IsNull() || conflictLogging.LoggingRules.IsUnknown() {
 		return
 	}
@@ -312,6 +371,39 @@ func validateConflictLoggingConfig(ctx context.Context, value types.Object, diag
 					namespace, rule.Collection.ValueString()))
 		}
 	}
+}
+
+// validateConflictLoggingPauseConfig checks the pause values the way the API does: both 0, or both
+// greater than 0. A value that is not set would be taken from state, so the two must be set together.
+func validateConflictLoggingPauseConfig(conflictLogging providerschema.ReplicationConflictLogging, root path.Path, diags *diag.Diagnostics) {
+	threshold, duration := conflictLogging.PauseThreshold, conflictLogging.MonitorDurationInSeconds
+	if threshold.IsUnknown() || duration.IsUnknown() || (threshold.IsNull() && duration.IsNull()) {
+		return
+	}
+
+	if threshold.IsNull() || duration.IsNull() {
+		attribute := "monitor_duration_in_seconds"
+		if threshold.IsNull() {
+			attribute = "pause_threshold"
+		}
+		diags.AddAttributeError(root.AtName(attribute), "Invalid Conflict Logging Configuration",
+			"Set conflict_logging.pause_threshold and conflict_logging.monitor_duration_in_seconds together, or neither.")
+		return
+	}
+
+	t, d := threshold.ValueInt64(), duration.ValueInt64()
+	if (t == 0 && d == 0) || (t > 0 && d > 0) {
+		return
+	}
+
+	// Point at pause_threshold when it is the value that does not fit, else at monitor_duration_in_seconds.
+	attribute := "monitor_duration_in_seconds"
+	if t < 0 || (t == 0 && d > 0) {
+		attribute = "pause_threshold"
+	}
+	diags.AddAttributeError(root.AtName(attribute), "Invalid Conflict Logging Configuration",
+		"conflict_logging.pause_threshold and conflict_logging.monitor_duration_in_seconds must both be 0, "+
+			"or both be greater than 0. Set both to 0 to stop pausing.")
 }
 
 // isScope reports whether value is a single non-empty name with no dot.
@@ -682,6 +774,18 @@ func initialReplicationState(plan providerschema.Replication) providerschema.Rep
 	plan.SourceDetails = types.ObjectNull(providerschema.ReplicationSourceDetailsAttributeTypes())
 	plan.TargetDetails = types.ObjectNull(providerschema.ReplicationTargetDetailsAttributeTypes())
 	plan.Audit = types.ObjectNull(providerschema.ReplicationAudit{}.AttributeTypes())
+
+	// Pause values that are not configured are unknown on create. Configured values are kept.
+	if plan.ConflictLogging != nil {
+		conflictLogging := *plan.ConflictLogging
+		if conflictLogging.PauseThreshold.IsUnknown() {
+			conflictLogging.PauseThreshold = types.Int64Null()
+		}
+		if conflictLogging.MonitorDurationInSeconds.IsUnknown() {
+			conflictLogging.MonitorDurationInSeconds = types.Int64Null()
+		}
+		plan.ConflictLogging = &conflictLogging
+	}
 	return plan
 }
 
@@ -757,6 +861,10 @@ func createReplicationRequest(ctx context.Context, plan providerschema.Replicati
 	if plan.MobileSyncMode.ValueString() == providerschema.ReplicationMobileSyncModeActive {
 		request.MobileSyncMode = plan.MobileSyncMode.ValueStringPointer()
 	}
+	// The default false is not sent, so a create works on a cluster without the setting.
+	if plan.ForwardLocalOnly.ValueBool() {
+		request.ForwardLocalOnly = plan.ForwardLocalOnly.ValueBoolPointer()
+	}
 	if plan.Target != nil {
 		request.Target = replicationapi.CreateReplicationTarget{
 			Cluster: plan.Target.Cluster.ValueString(),
@@ -789,17 +897,29 @@ func updateReplicationRequest(ctx context.Context, plan, state providerschema.Re
 
 	if !replicationFiltersEqual(plan.Filter, state.Filter) {
 		request.Filter = fullReplicationFilterRequest(plan.Filter)
+		clearKeyFilterFlags(request.Filter.Expressions, filterExpressions(state.Filter))
 	}
 
 	if !plan.MobileSyncMode.IsUnknown() && !plan.MobileSyncMode.Equal(state.MobileSyncMode) {
 		request.MobileSyncMode = utils.StringPointerIfKnown(plan.MobileSyncMode)
 	}
 
+	// A null state value (from a provider version without the attribute) counts as false, so an
+	// unchanged default is never sent to a cluster without the setting.
+	if !plan.ForwardLocalOnly.IsUnknown() && !plan.ForwardLocalOnly.IsNull() &&
+		plan.ForwardLocalOnly.ValueBool() != state.ForwardLocalOnly.ValueBool() {
+		request.ForwardLocalOnly = plan.ForwardLocalOnly.ValueBoolPointer()
+	}
+
 	if !conflictLoggingEqual(plan.ConflictLogging, state.ConflictLogging) {
 		request.ConflictLogging = conflictLoggingRequest(plan.ConflictLogging)
 		if request.ConflictLogging == nil {
-			// An empty object clears the configuration.
+			// An empty object clears the configuration and resets the pause values to 0.
 			request.ConflictLogging = &replicationapi.ConflictLogging{}
+		} else if state.ConflictLogging != nil && conflictLoggingPauseEqual(plan.ConflictLogging, state.ConflictLogging) {
+			// An omitted pause value keeps the stored one, so unchanged values are not sent.
+			request.ConflictLogging.PauseThreshold = nil
+			request.ConflictLogging.MonitorDurationInSeconds = nil
 		}
 	}
 
@@ -884,11 +1004,45 @@ func documentExcludeOptionsRequest(options *providerschema.ReplicationDocumentEx
 	}
 }
 
+// filterExpressionsRequest converts the expressions. A key filter flag is sent only when it is true,
+// so a filter without them works on a cluster that does not have them.
 func filterExpressionsRequest(expressions *providerschema.ReplicationFilterExpressions) *replicationapi.FilterExpressions {
 	return &replicationapi.FilterExpressions{
-		RegEx:        expressions.RegEx.ValueString(),
-		SkipRestream: expressions.SkipRestream.ValueBool(),
+		RegEx:              expressions.RegEx.ValueString(),
+		SkipRestream:       expressions.SkipRestream.ValueBool(),
+		ApplyToDeletions:   truePointer(expressions.ApplyToDeletions),
+		ApplyToExpirations: truePointer(expressions.ApplyToExpirations),
 	}
+}
+
+// clearKeyFilterFlags sends false for a key filter flag that is true in state but not in the update
+// request. An omitted flag keeps its value on the server, so it has to be sent to turn it off.
+func clearKeyFilterFlags(request *replicationapi.FilterExpressions, state *providerschema.ReplicationFilterExpressions) {
+	if state == nil {
+		return
+	}
+	off := false
+	if request.ApplyToDeletions == nil && state.ApplyToDeletions.ValueBool() {
+		request.ApplyToDeletions = &off
+	}
+	if request.ApplyToExpirations == nil && state.ApplyToExpirations.ValueBool() {
+		request.ApplyToExpirations = &off
+	}
+}
+
+func filterExpressions(filter *providerschema.ReplicationFilter) *providerschema.ReplicationFilterExpressions {
+	if filter == nil {
+		return nil
+	}
+	return filter.Expressions
+}
+
+// truePointer returns a pointer to true when value is true, and nil otherwise.
+func truePointer(value types.Bool) *bool {
+	if !value.ValueBool() {
+		return nil
+	}
+	return value.ValueBoolPointer()
 }
 
 func replicationFiltersEqual(a, b *providerschema.ReplicationFilter) bool {
@@ -911,21 +1065,35 @@ func filterExpressionsEqual(a, b *providerschema.ReplicationFilterExpressions) b
 	if a == nil || b == nil {
 		return a == nil && b == nil
 	}
-	return a.RegEx.Equal(b.RegEx) && a.SkipRestream.Equal(b.SkipRestream)
+	// A null key filter flag (from a provider version without it) is false, so the filter is not
+	// sent again, which would restart the replication.
+	return a.RegEx.Equal(b.RegEx) && a.SkipRestream.Equal(b.SkipRestream) &&
+		a.ApplyToDeletions.ValueBool() == b.ApplyToDeletions.ValueBool() &&
+		a.ApplyToExpirations.ValueBool() == b.ApplyToExpirations.ValueBool()
 }
 
 // conflictLoggingRequest builds the conflictLogging field of a create or update request from the
 // conflict_logging block. It returns nil when there is no block.
+//
+// The pause values are sent only when both are known, which they are only when they are configured
+// or kept from state. A value that is not configured on create is unknown, so it is not sent, and a
+// cluster without the setting accepts the request.
 func conflictLoggingRequest(conflictLogging *providerschema.ReplicationConflictLogging) *replicationapi.ConflictLogging {
 	if conflictLogging == nil {
 		return nil
 	}
-	return &replicationapi.ConflictLogging{
+	request := &replicationapi.ConflictLogging{
 		Disabled:     utils.BoolPointerIfKnown(conflictLogging.Disabled),
 		Bucket:       utils.StringPointerIfKnown(conflictLogging.Bucket),
 		Collection:   utils.StringPointerIfKnown(conflictLogging.Collection),
 		LoggingRules: loggingRulesRequest(conflictLogging.LoggingRules),
 	}
+	threshold := utils.Int64PointerIfKnown(conflictLogging.PauseThreshold)
+	duration := utils.Int64PointerIfKnown(conflictLogging.MonitorDurationInSeconds)
+	if threshold != nil && duration != nil {
+		request.PauseThreshold, request.MonitorDurationInSeconds = threshold, duration
+	}
+	return request
 }
 
 // loggingRulesRequest builds the loggingRules field from the logging_rules map. A null rule is sent
@@ -960,5 +1128,13 @@ func conflictLoggingEqual(a, b *providerschema.ReplicationConflictLogging) bool 
 		return a == nil && b == nil
 	}
 	return a.Disabled.Equal(b.Disabled) && a.Bucket.Equal(b.Bucket) &&
-		a.Collection.Equal(b.Collection) && a.LoggingRules.Equal(b.LoggingRules)
+		a.Collection.Equal(b.Collection) && a.LoggingRules.Equal(b.LoggingRules) &&
+		conflictLoggingPauseEqual(a, b)
+}
+
+// conflictLoggingPauseEqual reports whether a plan leaves the pause values in state as they are. Both blocks
+// are non-nil. An unknown plan value is one that is not configured, so it is not a change.
+func conflictLoggingPauseEqual(plan, state *providerschema.ReplicationConflictLogging) bool {
+	return (plan.PauseThreshold.IsUnknown() || plan.PauseThreshold.Equal(state.PauseThreshold)) &&
+		(plan.MonitorDurationInSeconds.IsUnknown() || plan.MonitorDurationInSeconds.Equal(state.MonitorDurationInSeconds))
 }

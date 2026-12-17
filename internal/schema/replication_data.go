@@ -10,7 +10,9 @@ import (
 
 // Fallback descriptions for the replication data source, where the resource text is about the config.
 const (
-	ReplicationDataMobileSyncModeDescription  = "\n - `active` when App Services can run on both the source and the target, else `off`."
+	ReplicationDataMobileSyncModeDescription   = "\n - `active` when App Services can run on both the source and the target, else `off`."
+	ReplicationDataForwardLocalOnlyDescription = "\n - True when the replication sends only the changes made on the source bucket. " +
+		"False when it does not, or when the API does not return the setting."
 	ReplicationDataConflictLoggingDescription = "\n - The conflict logging configuration. It is null when conflict logging is not set."
 	ReplicationDataDisabledDescription        = "\n - True when the configuration is kept, but conflicts are not logged."
 	ReplicationDataRuleBucketDescription      = "\n - The ID of the log bucket for this rule."
@@ -34,6 +36,7 @@ type ReplicationData struct {
 	Mappings          types.Set                   `tfsdk:"mappings"`
 	Filter            *ReplicationDataFilter      `tfsdk:"filter"`
 	MobileSyncMode    types.String                `tfsdk:"mobile_sync_mode"`
+	ForwardLocalOnly  types.Bool                  `tfsdk:"forward_local_only"`
 	ConflictLogging   *ReplicationConflictLogging `tfsdk:"conflict_logging"`
 
 	Status        types.String `tfsdk:"status"`
@@ -52,7 +55,9 @@ type ReplicationDataFilter struct {
 
 // ReplicationDataFilterExpressions is the filter expression of the replication data source.
 type ReplicationDataFilterExpressions struct {
-	RegEx types.String `tfsdk:"reg_ex"`
+	RegEx              types.String `tfsdk:"reg_ex"`
+	ApplyToDeletions   types.Bool   `tfsdk:"apply_to_deletions"`
+	ApplyToExpirations types.Bool   `tfsdk:"apply_to_expirations"`
 }
 
 // NewReplicationData builds the data source state from a GET response. It uses NewReplication with no
@@ -80,6 +85,7 @@ func NewReplicationData(
 		Mappings:          replication.Mappings,
 		Filter:            newReplicationDataFilter(replication.Filter),
 		MobileSyncMode:    replication.MobileSyncMode,
+		ForwardLocalOnly:  replication.ForwardLocalOnly,
 		ConflictLogging:   replication.ConflictLogging,
 		Status:            replication.Status,
 		ChangesLeft:       replication.ChangesLeft,
@@ -97,7 +103,11 @@ func newReplicationDataFilter(filter *ReplicationFilter) *ReplicationDataFilter 
 
 	dataFilter := &ReplicationDataFilter{DocumentExcludeOptions: filter.DocumentExcludeOptions}
 	if filter.Expressions != nil {
-		dataFilter.Expressions = &ReplicationDataFilterExpressions{RegEx: filter.Expressions.RegEx}
+		dataFilter.Expressions = &ReplicationDataFilterExpressions{
+			RegEx:              filter.Expressions.RegEx,
+			ApplyToDeletions:   filter.Expressions.ApplyToDeletions,
+			ApplyToExpirations: filter.Expressions.ApplyToExpirations,
+		}
 	}
 	return dataFilter
 }

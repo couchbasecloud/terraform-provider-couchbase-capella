@@ -37,6 +37,11 @@ type CreateReplicationRequest struct {
 
 	// ConflictLogging needs Couchbase Server 8.0 or later and cross cluster versioning on both buckets.
 	ConflictLogging *ConflictLogging `json:"conflictLogging,omitempty"`
+
+	// ForwardLocalOnly needs Couchbase Server 8.0.3 or later and cross cluster versioning on both
+	// buckets. True fails with 412 on an older source, or an older target of a twoWay replication, and
+	// with 422 when MobileSyncMode is "active". Without cross cluster versioning the create job fails.
+	ForwardLocalOnly *bool `json:"forwardLocalOnly,omitempty"`
 }
 
 // CreateReplicationTarget identifies the target of a replication in a create request.
@@ -73,8 +78,8 @@ type CollectionMapping struct {
 //
 // On update the server sets only the keys that are present, so a request must
 // send the full shape to clear a part that was removed. On GET the server drops
-// expressions when regEx is empty, drops documentExcludeOptions when all four
-// flags are false, and never returns skipRestream.
+// expressions when regEx is empty and both key filter flags are false, drops
+// documentExcludeOptions when all four flags are false, and never returns skipRestream.
 type Filter struct {
 	DocumentExcludeOptions *DocumentExcludeOptions `json:"documentExcludeOptions,omitempty"`
 	Expressions            *FilterExpressions      `json:"expressions,omitempty"`
@@ -95,6 +100,13 @@ type FilterExpressions struct {
 
 	// SkipRestream is only sent; GET does not return it.
 	SkipRestream bool `json:"skipRestream"`
+
+	// ApplyToDeletions and ApplyToExpirations also apply RegEx to deletions or expirations. Each
+	// needs the matching DocumentExcludeOptions flag set to true, and Couchbase Server 7.6.10 or a later
+	// 7.6 release, or 8.0.1 or later, on the source and on the target of a twoWay replication. An older
+	// cluster gets a 412 when either is true. GET omits them when Couchbase Server does not report them.
+	ApplyToDeletions   *bool `json:"applyToDeletions,omitempty"`
+	ApplyToExpirations *bool `json:"applyToExpirations,omitempty"`
 }
 
 // UpdateReplicationRequest is the payload sent to the V4 Capella Public API to
@@ -114,6 +126,10 @@ type UpdateReplicationRequest struct {
 
 	// ConflictLogging replaces the whole configuration. An empty object clears it.
 	ConflictLogging *ConflictLogging `json:"conflictLogging,omitempty"`
+
+	// ForwardLocalOnly true fails with 412 when cross cluster versioning is off on a bucket, or when the
+	// source, or the target of a twoWay replication, is older than Couchbase Server 8.0.3.
+	ForwardLocalOnly *bool `json:"forwardLocalOnly,omitempty"`
 }
 
 // ConflictLogging is the conflict logging configuration in a create or update request.
@@ -131,6 +147,14 @@ type ConflictLogging struct {
 	// LoggingRules is keyed by a source scope or a source "scope.collection". A nil rule
 	// is sent as null and excludes the namespace from conflict logging.
 	LoggingRules map[string]*ConflictLoggingRule `json:"loggingRules,omitempty"`
+
+	// PauseThreshold and MonitorDurationInSeconds pause the replication when conflicts arrive too
+	// fast. Both are 0, or both are above 0; an omitted one counts as 0 when the other is sent. When
+	// both are omitted, the stored values are kept, except by an empty object, which resets both to 0.
+	// Values above 0 fail with 412 when the source, or the target of a twoWay replication, is older than
+	// Couchbase Server 8.0.3.
+	PauseThreshold           *int64 `json:"pauseThreshold,omitempty"`
+	MonitorDurationInSeconds *int64 `json:"monitorDurationInSeconds,omitempty"`
 }
 
 // ConflictLoggingRule is the log target for one source namespace. An empty rule logs to the
@@ -146,6 +170,10 @@ type GetConflictLogging struct {
 	Bucket       string                          `json:"bucket"`
 	Collection   string                          `json:"collection"`
 	LoggingRules map[string]*ConflictLoggingRule `json:"loggingRules"`
+
+	// PauseThreshold and MonitorDurationInSeconds are nil when the API does not return them.
+	PauseThreshold           *int64 `json:"pauseThreshold"`
+	MonitorDurationInSeconds *int64 `json:"monitorDurationInSeconds"`
 }
 
 // CreateReplicationAsyncResponse is the 202 response of an async create call.
@@ -188,6 +216,9 @@ type GetReplicationResponse struct {
 	Filter *Filter `json:"filter"`
 
 	MobileSyncMode string `json:"mobileSyncMode"`
+
+	// ForwardLocalOnly is false when the API does not return it.
+	ForwardLocalOnly bool `json:"forwardLocalOnly"`
 
 	ConflictLogging *GetConflictLogging `json:"conflictLogging"`
 
