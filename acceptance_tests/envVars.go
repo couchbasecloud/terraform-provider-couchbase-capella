@@ -64,6 +64,7 @@ func getEnvVars() error {
 	// TestMain (see setup). Accepts standard bool forms (1/true/...); anything
 	// unparseable, including unset, leaves it false.
 	globalSkipAppService, _ = strconv.ParseBool(os.Getenv("ACC_SKIP_APP_SERVICE"))
+	globalSkipFixtures, _ = strconv.ParseBool(os.Getenv("ACC_SKIP_FIXTURES"))
 
 	return nil
 }
