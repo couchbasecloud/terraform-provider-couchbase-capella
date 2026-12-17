@@ -201,6 +201,18 @@ func TestNewReplication(t *testing.T) {
 		assert.Equal(t, ReplicationMobileSyncModeOff, got.MobileSyncMode.ValueString())
 		assert.Equal(t, types.BoolValue(false), got.ForwardLocalOnly, "a GET without forwardLocalOnly reads as false")
 		assert.Nil(t, got.ConflictLogging, "GET omits conflictLogging when it was never set")
+		assert.True(t, got.DcpFlowControlThrottle.IsNull(), "a GET without dcpFlowControlThrottle reads as null")
+		assert.True(t, got.ComponentEventsChanLength.IsNull(), "a GET without componentEventsChanLength reads as null")
+	})
+
+	t.Run("memory throttler values from the API are mapped", func(t *testing.T) {
+		resp := testGetReplicationResponse()
+		throttle, chanLength := int64(50), int64(5000)
+		resp.DcpFlowControlThrottle, resp.ComponentEventsChanLength = &throttle, &chanLength
+		got, err := NewReplication(ctx, resp, "org-1", "proj-1", "cluster-1", nil)
+		require.NoError(t, err)
+		assert.Equal(t, types.Int64Value(50), got.DcpFlowControlThrottle)
+		assert.Equal(t, types.Int64Value(5000), got.ComponentEventsChanLength)
 	})
 
 	t.Run("forwardLocalOnly from the API is mapped", func(t *testing.T) {

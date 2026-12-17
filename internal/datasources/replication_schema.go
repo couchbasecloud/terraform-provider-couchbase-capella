@@ -43,6 +43,13 @@ func ReplicationSchema() schema.Schema {
 	capellaschema.AddAttr(attrs, "forward_local_only", replicationBuilder, forwardLocalOnly)
 	forwardLocalOnly.MarkdownDescription = capellaschema.ReplicationDataForwardLocalOnlyDescription
 
+	dcpFlowControlThrottle := computedInt64()
+	capellaschema.AddAttr(attrs, "dcp_flow_control_throttle", replicationBuilder, dcpFlowControlThrottle)
+	dcpFlowControlThrottle.MarkdownDescription = capellaschema.ReplicationDataDCPFlowControlThrottleDescription
+	componentEventsChanLength := computedInt64()
+	capellaschema.AddAttr(attrs, "component_events_chan_length", replicationBuilder, componentEventsChanLength)
+	componentEventsChanLength.MarkdownDescription = capellaschema.ReplicationDataComponentEventsChanLengthDescription
+
 	conflictLogging := computedConflictLoggingAttribute()
 	capellaschema.AddAttr(attrs, "conflict_logging", replicationBuilder, conflictLogging)
 	conflictLogging.MarkdownDescription = capellaschema.ReplicationDataConflictLoggingDescription

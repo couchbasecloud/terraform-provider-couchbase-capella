@@ -52,7 +52,9 @@ resource "couchbase-capella_replication_activation_status" "pause_existing_repli
 
 - `audit` (Attributes) Couchbase audit data. (see [below for nested schema](#nestedatt--audit))
 - `changes_left` (Number) - The number of remaining mutations to the replication.
+- `component_events_chan_length` (Number) - The length of the channels that event listeners use to buffer internal events. Null when the source cluster is older than Couchbase Server 8.5.
 - `conflict_logging` (Attributes) - The conflict logging configuration. It is null when conflict logging is not set. (see [below for nested schema](#nestedatt--conflict_logging))
+- `dcp_flow_control_throttle` (Number) - The percentage of the DCP connection buffer, and of the channel that buffers incoming items from the data service, that the replication uses. Null when the source cluster is older than Couchbase Server 8.5.
 - `direction` (String) - Direction specifies the replication flow — whether it's oneWay (source to target only) or twoWay (also from target back to source).
  - **Valid Values**: `oneWay`, `twoWay`
  - **Default**: `oneWay`
