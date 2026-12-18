@@ -65,7 +65,6 @@ func (a *AppServicesBlockedCidrs) Read(ctx context.Context, req datasource.ReadR
 	)
 	cfg := api.EndpointCfg{Url: url, Method: http.MethodGet, SuccessStatus: http.StatusOK}
 
-	// A blocked CIDR has the same response shape as an allowed CIDR.
 	blockedCidrs, err := api.GetPaginated[[]api.AppServiceAllowedCIDRResponse](ctx, a.ClientV1, a.Token, cfg, api.SortById)
 	if err != nil {
 		resp.Diagnostics.AddError(
