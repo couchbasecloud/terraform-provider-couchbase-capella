@@ -93,9 +93,9 @@ func (a *AppServiceCIDRs) Validate() (organizationId, projectId, clusterId, apps
 	return a.OrganizationId.ValueString(), a.ProjectId.ValueString(), a.ClusterId.ValueString(), a.AppServiceId.ValueString(), nil
 }
 
-// Validate is used to verify that all the fields in the datasource
-// have been populated.
-func (a *AppServiceCIDR) Validate() (organizationId, projectId, clusterId, appserviceId, allowedCIDRId string, err error) {
+// Validate is used to verify that all the fields in the resource have been populated.
+// On import, it gets the IDs from the import ID string.
+func (a *AppServiceCIDR) Validate() (organizationId, projectId, clusterId, appserviceId, cidrId string, err error) {
 	state := map[Attr]basetypes.StringValue{
 		OrganizationId: a.OrganizationId,
 		ProjectId:      a.ProjectId,
@@ -106,7 +106,7 @@ func (a *AppServiceCIDR) Validate() (organizationId, projectId, clusterId, appse
 
 	IDs, err := validateSchemaState(state)
 	if err != nil {
-		return "", "", "", "", "", fmt.Errorf("%w: %w", errors.ErrValidatingResource, err)
+		return "", "", "", "", "", fmt.Errorf("failed to validate resource state: %w", err)
 	}
 
 	return IDs[OrganizationId], IDs[ProjectId], IDs[ClusterId], IDs[AppServiceId], IDs[Id], nil
