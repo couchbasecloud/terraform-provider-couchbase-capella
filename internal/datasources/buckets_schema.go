@@ -32,6 +32,12 @@ func BucketsSchema() schema.Schema {
 	capellaschema.AddAttr(dataAttrs, "flush", bucketsBuilder, computedBool())
 	capellaschema.AddAttr(dataAttrs, "time_to_live_in_seconds", bucketsBuilder, computedInt64())
 	capellaschema.AddAttr(dataAttrs, "eviction_policy", bucketsBuilder, computedString())
+	throttleReserved := computedInt64()
+	throttleReserved.MarkdownDescription = "The units per second guaranteed to the bucket. 0 means no reservation."
+	capellaschema.AddAttr(dataAttrs, "throttle_reserved", bucketsBuilder, throttleReserved)
+	throttleHardLimit := computedInt64()
+	throttleHardLimit.MarkdownDescription = "The most units per second the bucket can consume. Null means no limit."
+	capellaschema.AddAttr(dataAttrs, "throttle_hard_limit", bucketsBuilder, throttleHardLimit)
 
 	statsAttrs := make(map[string]schema.Attribute)
 	capellaschema.AddAttr(statsAttrs, "item_count", bucketsBuilder, computedInt64())

@@ -20,4 +20,6 @@ resource "couchbase-capella_bucket" "new_bucket" {
   flush                      = var.bucket.flush
   time_to_live_in_seconds    = var.bucket.time_to_live_in_seconds
   eviction_policy            = var.bucket.eviction_policy
+  throttle_reserved          = var.bucket.throttle_reserved
+  throttle_hard_limit        = var.bucket.throttle_hard_limit
 }

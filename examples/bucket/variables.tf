@@ -29,5 +29,7 @@ variable "bucket" {
     flush                      = optional(bool)
     time_to_live_in_seconds    = optional(number)
     eviction_policy            = optional(string)
+    throttle_reserved          = optional(number)
+    throttle_hard_limit        = optional(number)
   })
 }

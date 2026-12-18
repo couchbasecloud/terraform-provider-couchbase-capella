@@ -12,6 +12,7 @@ import (
 	bucketapi "github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/api/bucket"
 	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/errors"
 	providerschema "github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/schema"
+	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/utils"
 
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -111,6 +112,12 @@ func (c *Bucket) Create(ctx context.Context, req resource.CreateRequest, resp *r
 	if !plan.Vbuckets.IsNull() && !plan.Vbuckets.IsUnknown() {
 		BucketRequest.Vbuckets = plan.Vbuckets.ValueInt64()
 	}
+
+	// 0 is the default; not sent because servers before 8.5 reject the field.
+	if plan.ThrottleReserved.ValueInt64() > 0 {
+		BucketRequest.ThrottleReserved = utils.Uint64PointerIfKnown(plan.ThrottleReserved)
+	}
+	BucketRequest.ThrottleHardLimit = utils.Uint64PointerIfKnown(plan.ThrottleHardLimit)
 
 	if err := c.validateCreateBucket(plan); err != nil {
 		resp.Diagnostics.AddError(
@@ -354,6 +361,11 @@ func (c *Bucket) retrieveBucket(
 		return nil, fmt.Errorf("%s: %w", errors.ErrUnmarshallingResponse, err)
 	}
 
+	throttleReserved, err := providerschema.ThrottleReservedValue(bucketResp.ThrottleReserved)
+	if err != nil {
+		return nil, err
+	}
+
 	refreshedState := providerschema.OneBucket{
 		Id:                       types.StringValue(bucketResp.Id),
 		Name:                     types.StringValue(bucketResp.Name),
@@ -370,6 +382,8 @@ func (c *Bucket) retrieveBucket(
 		Flush:                    types.BoolValue(bucketResp.Flush),
 		TimeToLiveInSeconds:      types.Int64Value(bucketResp.TimeToLiveInSeconds),
 		EvictionPolicy:           types.StringValue(bucketResp.EvictionPolicy),
+		ThrottleReserved:         throttleReserved,
+		ThrottleHardLimit:        providerschema.ThrottleHardLimitValue(bucketResp.ThrottleHardLimit),
 		Stats: &providerschema.Stats{
 			ItemCount:       types.Int64Value(bucketResp.Stats.ItemCount),
 			OpsPerSecond:    types.Int64Value(bucketResp.Stats.OpsPerSecond),
@@ -383,8 +397,10 @@ func (c *Bucket) retrieveBucket(
 
 // Update updates the bucket.
 func (c *Bucket) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var plan providerschema.Bucket
+	var plan, state providerschema.Bucket
 	diags := req.Plan.Get(ctx, &plan)
+	resp.Diagnostics.Append(diags...)
+	diags = req.State.Get(ctx, &state)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
 		return
@@ -415,6 +431,7 @@ func (c *Bucket) Update(ctx context.Context, req resource.UpdateRequest, resp *r
 		Flush:                plan.Flush.ValueBool(),
 		TimeToLiveInSeconds:  plan.TimeToLiveInSeconds.ValueInt64(),
 	}
+	setThrottleUpdates(&bucketUpdateRequest, plan, state)
 
 	url := fmt.Sprintf("%s/v4/organizations/%s/projects/%s/clusters/%s/buckets/%s", c.HostURL, organizationId, projectId, clusterId, bucketId)
 	cfg := api.EndpointCfg{Url: url, Method: http.MethodPut, SuccessStatus: http.StatusNoContent}
@@ -493,6 +510,24 @@ func initializeBucketWithPlanAndId(plan providerschema.Bucket, id string) provid
 
 	plan.Stats = types.ObjectNull(providerschema.Stats{}.AttributeTypes())
 	return plan
+}
+
+// setThrottleUpdates sends only changed throttle fields, so updates still work before 8.5.
+func setThrottleUpdates(req *bucketapi.PutBucketRequest, plan, state providerschema.Bucket) {
+	// Null prior state (pre-upgrade) counts as 0.
+	if plan.ThrottleReserved.ValueInt64() != state.ThrottleReserved.ValueInt64() {
+		req.ThrottleReserved = utils.Uint64PointerIfKnown(plan.ThrottleReserved)
+	}
+
+	if plan.ThrottleHardLimit.IsUnknown() || plan.ThrottleHardLimit.Equal(state.ThrottleHardLimit) {
+		return
+	}
+	if plan.ThrottleHardLimit.IsNull() {
+		noLimit := bucketapi.NoThrottleHardLimit
+		req.ThrottleHardLimit = &noLimit
+		return
+	}
+	req.ThrottleHardLimit = utils.Uint64PointerIfKnown(plan.ThrottleHardLimit)
 }
 
 func (r *Bucket) validateCreateBucket(plan providerschema.Bucket) error {

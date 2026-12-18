@@ -54,3 +54,25 @@ func TestInt64ValueFromUint64Ptr(t *testing.T) {
 		})
 	}
 }
+
+func TestUint64PointerIfKnown(t *testing.T) {
+	tests := []struct {
+		name     string
+		value    types.Int64
+		expected *uint64
+	}{
+		{name: "null is nil", value: types.Int64Null(), expected: nil},
+		{name: "unknown is nil", value: types.Int64Unknown(), expected: nil},
+		{name: "negative is nil instead of wrapping", value: types.Int64Value(-1), expected: nil},
+		{name: "zero is a real value", value: types.Int64Value(0), expected: uint64Ptr(0)},
+		{name: "math.MaxInt64 passes through", value: types.Int64Value(math.MaxInt64), expected: uint64Ptr(math.MaxInt64)},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			assert.Equal(t, test.expected, Uint64PointerIfKnown(test.value))
+		})
+	}
+}
+
+func uint64Ptr(v uint64) *uint64 { return &v }
