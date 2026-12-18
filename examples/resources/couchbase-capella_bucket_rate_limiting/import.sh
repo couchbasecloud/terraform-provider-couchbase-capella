@@ -1,0 +1,1 @@
+terraform import couchbase-capella_bucket_rate_limiting.new_bucket_rate_limiting id=<cluster_id>,project_id=<project_id>,organization_id=<organization_id>

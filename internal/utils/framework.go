@@ -30,6 +30,16 @@ func Int64PointerIfKnown(v types.Int64) *int64 {
 	return v.ValueInt64Pointer()
 }
 
+// Uint64PointerIfKnown returns a pointer to the value as a uint64 when it is known, non-null and
+// non-negative, and nil otherwise.
+func Uint64PointerIfKnown(v types.Int64) *uint64 {
+	if v.IsNull() || v.IsUnknown() || v.ValueInt64() < 0 {
+		return nil
+	}
+	u := uint64(v.ValueInt64()) //nolint:gosec // negative values are rejected above
+	return &u
+}
+
 // Int64ValueFromUint64Ptr converts an optional uint64 API field to a Terraform Int64.
 // A nil pointer becomes null so callers can distinguish "not reported by the API" from a real zero.
 // Terraform has no unsigned integer type, so values above math.MaxInt64 are clamped rather than

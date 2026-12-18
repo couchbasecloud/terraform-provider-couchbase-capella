@@ -70,6 +70,15 @@ func (d *Buckets) Read(ctx context.Context, req datasource.ReadRequest, resp *da
 
 	// Map response body to model
 	for _, bucket := range response {
+		throttleReserved, err := providerschema.ThrottleReservedValue(bucket.ThrottleReserved)
+		if err != nil {
+			resp.Diagnostics.AddError(
+				"Error Reading Capella Buckets",
+				"Could not read bucket "+bucket.Id+" in cluster "+clusterId+": "+err.Error(),
+			)
+			return
+		}
+
 		bucketState := providerschema.OneBucket{
 			Id:                       types.StringValue(bucket.Id),
 			Name:                     types.StringValue(bucket.Name),
@@ -86,6 +95,8 @@ func (d *Buckets) Read(ctx context.Context, req datasource.ReadRequest, resp *da
 			Flush:                    types.BoolValue(bucket.Flush),
 			TimeToLiveInSeconds:      types.Int64Value(bucket.TimeToLiveInSeconds),
 			EvictionPolicy:           types.StringValue(bucket.EvictionPolicy),
+			ThrottleReserved:         throttleReserved,
+			ThrottleHardLimit:        providerschema.ThrottleHardLimitValue(bucket.ThrottleHardLimit),
 			Stats: &providerschema.Stats{
 				ItemCount:       types.Int64Value(bucket.Stats.ItemCount),
 				OpsPerSecond:    types.Int64Value(bucket.Stats.OpsPerSecond),

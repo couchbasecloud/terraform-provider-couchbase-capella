@@ -2,6 +2,7 @@ package schema
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/errors"
 
@@ -122,6 +123,12 @@ type Bucket struct {
 	// Vbuckets is the number of vBuckets for the bucket.
 	// This is only configurable on magma buckets for Couchbase 8.0 and above.
 	Vbuckets types.Int64 `tfsdk:"vbuckets"`
+
+	// ThrottleReserved is the guaranteed units per second; 0 means none (8.5+).
+	ThrottleReserved types.Int64 `tfsdk:"throttle_reserved"`
+
+	// ThrottleHardLimit is the maximum units per second; null means no limit (8.5+).
+	ThrottleHardLimit types.Int64 `tfsdk:"throttle_hard_limit"`
 }
 
 // Stats has the bucket stats that are related to memory and disk consumption.
@@ -177,6 +184,8 @@ type OneBucket struct {
 	MemoryAllocationInMB     types.Int64  `tfsdk:"memory_allocation_in_mb"`
 	Flush                    types.Bool   `tfsdk:"flush"`
 	Vbuckets                 types.Int64  `tfsdk:"vbuckets"`
+	ThrottleReserved         types.Int64  `tfsdk:"throttle_reserved"`
+	ThrottleHardLimit        types.Int64  `tfsdk:"throttle_hard_limit"`
 }
 
 // Validate will split the IDs by a delimiter i.e. comma , in case a terraform import CLI is invoked.
@@ -211,4 +220,23 @@ func (b Buckets) Validate() (clusterId, projectId, organizationId string, err er
 		return "", "", "", errors.ErrClusterIdMissing
 	}
 	return b.ClusterId.ValueString(), b.ProjectId.ValueString(), b.OrganizationId.ValueString(), nil
+}
+
+// ThrottleReservedValue converts throttleReserved from the API; absent (before 8.5) is 0.
+func ThrottleReservedValue(v *uint64) (types.Int64, error) {
+	if v == nil {
+		return types.Int64Value(0), nil
+	}
+	if *v > math.MaxInt64 {
+		return types.Int64Null(), fmt.Errorf("throttle_reserved %d is larger than the provider can hold", *v)
+	}
+	return types.Int64Value(int64(*v)), nil //nolint:gosec // checked against math.MaxInt64 above
+}
+
+// ThrottleHardLimitValue converts throttleHardLimit from the API; absent or above int64 is null (no limit).
+func ThrottleHardLimitValue(v *uint64) types.Int64 {
+	if v == nil || *v > math.MaxInt64 {
+		return types.Int64Null()
+	}
+	return types.Int64Value(int64(*v)) //nolint:gosec // checked against math.MaxInt64 above
 }

@@ -42,6 +42,16 @@ func BucketSchema() schema.Schema {
 	capellaschema.AddAttr(attrs, "flush", bucketBuilder, boolDefaultAttribute(false, optional, computed))
 	capellaschema.AddAttr(attrs, "time_to_live_in_seconds", bucketBuilder, int64Attribute(optional, computed, useStateForUnknown))
 	capellaschema.AddAttr(attrs, "eviction_policy", bucketBuilder, stringAttribute([]string{computed, optional, requiresReplace, useStateForUnknown}))
+	// Default 0 so removing it from config clears the reservation.
+	throttleReserved := int64DefaultAttribute(0, optional, computed)
+	throttleReserved.MarkdownDescription = "The units per second guaranteed to the bucket. The total across all buckets on the cluster cannot exceed the node capacity set by `couchbase-capella_bucket_rate_limiting`. Defaults to 0, no reservation. Requires Couchbase Server 8.5 or later."
+	throttleReserved.Validators = []validator.Int64{int64validator.AtLeast(0)}
+	capellaschema.AddAttr(attrs, "throttle_reserved", bucketBuilder, throttleReserved)
+	// Not computed: null means no limit; Update sends bucketapi.NoThrottleHardLimit to clear it.
+	throttleHardLimit := int64Attribute(optional)
+	throttleHardLimit.MarkdownDescription = "The most units per second the bucket can consume. Must be at least 1 and not less than `throttle_reserved`. Omit for no limit. Requires Couchbase Server 8.5 or later."
+	throttleHardLimit.Validators = []validator.Int64{int64validator.AtLeast(1)}
+	capellaschema.AddAttr(attrs, "throttle_hard_limit", bucketBuilder, throttleHardLimit)
 
 	statsAttrs := make(map[string]schema.Attribute)
 	capellaschema.AddAttr(statsAttrs, "item_count", bucketBuilder, int64Attribute(computed))

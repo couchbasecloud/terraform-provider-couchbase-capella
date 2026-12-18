@@ -1,5 +1,7 @@
 package bucket
 
+import "math"
+
 // CreateBucketRequest is the payload passed to V4 Capella Public API to create a bucket in a Capella cluster.
 // Creates a new bucket configuration under a cluster.
 //
@@ -113,6 +115,12 @@ type CreateBucketRequest struct {
 	// Vbuckets is the number of vbuckets in the bucket.
 	// This is only configurable on magma buckets for Couchbase 8.0 and above.
 	Vbuckets int64 `json:"vbuckets,omitempty"`
+
+	// ThrottleReserved is the guaranteed units per second (8.5+). Defaults to 0.
+	ThrottleReserved *uint64 `json:"throttleReserved,omitempty"`
+
+	// ThrottleHardLimit is the maximum units per second (8.5+). Omitted means no limit.
+	ThrottleHardLimit *uint64 `json:"throttleHardLimit,omitempty"`
 }
 
 // CreateBucketResponse is the response received from Capella V4 Public API on requesting to create a new bucket.
@@ -178,6 +186,12 @@ type GetBucketResponse struct {
 	// Vbuckets is the number of vbuckets in the bucket.
 	// This is only configurable on magma buckets for Couchbase 8.0 and above.
 	Vbuckets int64 `json:"vbuckets"`
+
+	// ThrottleReserved is the guaranteed units per second; absent before 8.5.
+	ThrottleReserved *uint64 `json:"throttleReserved"`
+
+	// ThrottleHardLimit is the maximum units per second; absent for no limit or before 8.5.
+	ThrottleHardLimit *uint64 `json:"throttleHardLimit"`
 }
 
 // PutBucketRequest is the request payload sent to the Capella V4 Public API in order to update an existing bucket.
@@ -205,4 +219,13 @@ type PutBucketRequest struct {
 
 	// Flush determines whether flushing is enabled on the bucket.
 	Flush bool `json:"flush"`
+
+	// ThrottleReserved: omitted keeps the current value; 0 removes the reservation.
+	ThrottleReserved *uint64 `json:"throttleReserved,omitempty"`
+
+	// ThrottleHardLimit: omitted keeps the current value; NoThrottleHardLimit removes the limit.
+	ThrottleHardLimit *uint64 `json:"throttleHardLimit,omitempty"`
 }
+
+// NoThrottleHardLimit removes a bucket's hard limit on update.
+const NoThrottleHardLimit uint64 = math.MaxUint64

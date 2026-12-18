@@ -15,4 +15,7 @@ bucket = {
   flush                      = false
   time_to_live_in_seconds    = 0
   eviction_policy            = "fullEviction"
+  # Bucket rate limiting needs Couchbase Server 8.5 or later. Leave these out on older clusters.
+  # throttle_reserved   = 1000
+  # throttle_hard_limit = 5000
 }
