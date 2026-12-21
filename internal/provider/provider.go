@@ -379,6 +379,7 @@ func (p *capellaProvider) Resources(_ context.Context) []func() resource.Resourc
 		resources.NewAppServiceMaintenanceWindow,
 		resources.NewAppServiceMaintenanceSchedule,
 		resources.NewAppServiceSelfServiceUpgrade,
+		resources.NewClusterMaintenanceSchedule,
 		resources.NewOrganizationAlertConfiguration,
 		resources.NewProjectAlertConfiguration,
 		resources.NewClusterAlertConfiguration,
