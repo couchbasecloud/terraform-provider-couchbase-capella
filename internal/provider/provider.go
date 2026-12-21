@@ -307,6 +307,8 @@ func (p *capellaProvider) DataSources(_ context.Context) []func() datasource.Dat
 		datasources.NewAppServiceMaintenanceWindow,
 		datasources.NewAppServiceMaintenances,
 		datasources.NewClusterMaintenances,
+		datasources.NewClusterSelfServiceUpgradeAvailableVersions,
+		datasources.NewClusterSelfServiceUpgrades,
 		datasources.NewAppServiceSelfServiceUpgradeAvailableVersions,
 		datasources.NewAppServiceSelfServiceUpgrades,
 		datasources.NewAlertConfigurationOverrides,
