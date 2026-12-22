@@ -18,5 +18,6 @@ const (
 	IndexName       Attr = "indexName"
 	ProviderId      Attr = "providerId"
 	FunctionName    Attr = "functionName"
+	MaintenanceId   Attr = "maintenanceId"
 	ReplicationId   Attr = "replicationId"
 )

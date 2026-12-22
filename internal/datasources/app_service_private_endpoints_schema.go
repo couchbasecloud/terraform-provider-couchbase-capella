@@ -28,8 +28,8 @@ func AppServicePrivateEndpointsSchema() schema.Schema {
 
 	// status filters the list in the provider, as the list endpoint has no status query parameter.
 	// When omitted, private endpoints in every state are returned.
-	// The OpenAPI spec describes status as the status of one endpoint, so the filter replaces that sentence
-	// and keeps the valid values that AddAttr adds.
+	// The OpenAPI spec describes status as the status of one endpoint, so the description is built here from
+	// the filter's own values rather than edited from the spec's wording.
 	status := &schema.SetAttribute{
 		Optional:    true,
 		ElementType: types.StringType,
@@ -39,8 +39,7 @@ func AppServicePrivateEndpointsSchema() schema.Schema {
 		},
 	}
 	capellaschema.AddAttr(attrs, "status", appServicePrivateEndpointsBuilder, status)
-	status.MarkdownDescription = strings.Replace(status.MarkdownDescription, "The status of the private endpoint.",
-		"The statuses to filter the private endpoints by. When omitted, private endpoints in every status are returned.", 1)
+	status.MarkdownDescription = appServicePrivateEndpointsStatusDescription()
 
 	dataAttrs := make(map[string]schema.Attribute)
 	capellaschema.AddAttr(dataAttrs, "id", appServicePrivateEndpointsBuilder, computedString())
@@ -58,4 +57,13 @@ func AppServicePrivateEndpointsSchema() schema.Schema {
 		MarkdownDescription: "The data source to retrieve the private endpoints for an App Service, optionally filtered by status.",
 		Attributes:          attrs,
 	}
+}
+
+func appServicePrivateEndpointsStatusDescription() string {
+	values := make([]string, len(appServicePrivateEndpointStatuses))
+	for i, v := range appServicePrivateEndpointStatuses {
+		values[i] = "`" + v + "`"
+	}
+	return "\n - The statuses to filter the private endpoints by. When omitted, private endpoints in every status are returned." +
+		"\n - **Valid Values**: " + strings.Join(values, ", ")
 }

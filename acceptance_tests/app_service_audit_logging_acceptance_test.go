@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 
 	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/api"
@@ -55,6 +56,13 @@ func TestAccAppServiceAuditLogging(t *testing.T) {
 				// the apply enables audit logging again.
 				PreConfig: func() { disableAppServiceAuditLogging(t) },
 				Config:    testAccAppServiceAuditLoggingConfig(resourceName, true),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					// Create, not update: the refresh must drop the resource rather than keep it with
+					// audit_enabled = false.
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(resourceReference, plancheck.ResourceActionCreate),
+					},
+				},
 				Check: resource.ComposeAggregateTestCheckFunc(
 					testAccCheckAppServiceAuditLoggingEnabled(t, true),
 					resource.TestCheckResourceAttr(dataSourceReference, "audit_enabled", "true"),
@@ -101,6 +109,8 @@ func TestAccAppServiceAuditLoggingImportDisabled(t *testing.T) {
 		ProtoV6ProviderFactories: globalProtoV6ProviderFactory,
 		Steps: []resource.TestStep{
 			{
+				// Earlier tests can leave audit logging on for the shared App Service.
+				PreConfig:     func() { disableAppServiceAuditLogging(t) },
 				Config:        testAccAppServiceAuditLoggingConfig(resourceName, false),
 				ResourceName:  "couchbase-capella_app_service_audit_logging." + resourceName,
 				ImportState:   true,
@@ -199,7 +209,17 @@ func testAccCheckAppServiceAuditLoggingDisabled(t *testing.T) resource.TestCheck
 	return testAccCheckAppServiceAuditLoggingEnabled(t, false)
 }
 
+// disableAppServiceAuditLogging turns audit logging off only when it is on, as Capella returns 422 "Audit Logging
+// Already Disabled" for a PUT that disables it again.
 func disableAppServiceAuditLogging(t *testing.T) {
+	enabled, err := getAppServiceAuditLoggingEnabled(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !enabled {
+		return
+	}
+
 	data := newTestClient(t)
 	url := fmt.Sprintf("%s/v4/organizations/%s/projects/%s/clusters/%s/appservices/%s/auditLog",
 		globalHost, globalOrgId, globalProjectId, globalClusterId, globalAppServiceId)
