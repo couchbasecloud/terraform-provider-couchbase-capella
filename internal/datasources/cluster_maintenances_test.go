@@ -93,3 +93,45 @@ func TestClusterMaintenancesDataSourceRead(t *testing.T) {
 		})
 	}
 }
+
+// A cluster with more records than one page holds must not have its history cut short.
+func TestClusterMaintenancesDataSourceReadsEveryPage(t *testing.T) {
+	const window = `"window":{"startDate":"2026-12-05T00:00:00Z","endDate":"2026-12-20T00:00:00Z"}`
+	pages := map[string]string{
+		"1": `{"data":[{"id":"m1","title":"t1","description":"","priority":"Critical","initiatedBy":"couchbase","currentState":"pending",` + window + `}],` +
+			`"cursor":{"pages":{"page":1,"next":2,"last":2,"perPage":25,"totalItems":2}}}`,
+		"2": `{"data":[{"id":"m2","title":"t2","description":"","priority":"Patch","initiatedBy":"couchbase","currentState":"completed",` + window + `}],` +
+			`"cursor":{"pages":{"page":2,"next":0,"last":2,"perPage":25,"totalItems":2}}}`,
+	}
+
+	ctx := context.Background()
+	var requested []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		page := r.URL.Query().Get("page")
+		requested = append(requested, page)
+		_, _ = w.Write([]byte(pages[page]))
+	}))
+	t.Cleanup(srv.Close)
+	d := &ClusterMaintenances{Data: &providerschema.Data{ClientV1: &api.Client{Client: srv.Client()}, HostURL: srv.URL}}
+
+	s := ClusterMaintenancesSchema()
+	state := tfsdk.State{Schema: s}
+	require.False(t, state.Set(ctx, providerschema.ClusterMaintenances{
+		OrganizationId: types.StringValue("org-1"),
+		ProjectId:      types.StringValue("proj-1"),
+		ClusterId:      types.StringValue("cluster-1"),
+	}).HasError())
+	resp := &datasource.ReadResponse{State: tfsdk.State{Schema: s}}
+
+	d.Read(ctx, datasource.ReadRequest{Config: tfsdk.Config{Schema: s, Raw: state.Raw}}, resp)
+
+	require.False(t, resp.Diagnostics.HasError(), resp.Diagnostics)
+	assert.Equal(t, []string{"1", "2"}, requested)
+	var got providerschema.ClusterMaintenances
+	require.False(t, resp.State.Get(ctx, &got).HasError())
+	ids := make([]string, 0, len(got.Data))
+	for _, m := range got.Data {
+		ids = append(ids, m.Id.ValueString())
+	}
+	assert.Equal(t, []string{"m1", "m2"}, ids)
+}
