@@ -36,7 +36,10 @@ Change `queue_at` in `terraform.tfvars` to another time that is not in the past 
 
 ## ACROSS UPGRADE CYCLES
 
-Each resource manages one maintenance. When that maintenance completes, the resource keeps reading it and has nothing more to reschedule. If the maintenance no longer exists, the next refresh drops the resource from the state, and `terraform apply` fails until the configuration changes. For the next cycle, either set `maintenance_id` to a new ID from `reschedulable_maintenance_ids` (this replaces the resource and only adopts the new maintenance; the old one is not touched), or remove the resource from the configuration.
+Each resource manages one maintenance. When that maintenance completes, the resource keeps reading it and has nothing more to reschedule. If the maintenance no longer exists, the next refresh drops the resource from the state, and `terraform apply` fails until the configuration changes. For the next cycle, do one of the following:
+
+- Set `maintenance_id` to a new ID from `reschedulable_maintenance_ids`, and update `queue_at` in the same change. Use the new maintenance's current `queue_at` to adopt it as it is, or another time that is not in the past and is within its `window` to reschedule it. If you leave the old `queue_at`, which is normally in the past by then, `terraform apply` tries to reschedule the new maintenance to it and Capella rejects it. This replaces the resource; the old maintenance is not touched.
+- Remove the resource from the configuration.
 
 ## IMPORT
 

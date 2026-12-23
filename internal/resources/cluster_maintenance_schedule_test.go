@@ -2,6 +2,7 @@ package resources
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -38,6 +39,8 @@ func (f *fakeClusterMaintenanceServer) calls() []string {
 	return append([]string(nil), f.methods...)
 }
 
+// newTestClusterMaintenanceSchedule wires the resource to a fake that answers a GET with getBody. A
+// PUT moves the queueAt of the record that later GETs return, as Capella does.
 func newTestClusterMaintenanceSchedule(t *testing.T, getStatus int, getBody string) (*ClusterMaintenanceSchedule, *fakeClusterMaintenanceServer) {
 	t.Helper()
 	fake := &fakeClusterMaintenanceServer{}
@@ -48,7 +51,13 @@ func newTestClusterMaintenanceSchedule(t *testing.T, getStatus int, getBody stri
 		fake.methods = append(fake.methods, r.Method)
 		if r.Method == http.MethodPut {
 			fake.putBodies = append(fake.putBodies, string(body))
+			var reschedule struct {
+				QueueAt string `json:"queueAt"`
+			}
+			assert.NoError(t, json.Unmarshal(body, &reschedule))
+			getBody = strings.Replace(getBody, `"queueAt":"2026-12-10T02:30:00Z"`, `"queueAt":"`+reschedule.QueueAt+`"`, 1)
 		}
+		responseBody := getBody
 		fake.mu.Unlock()
 
 		if r.Method == http.MethodPut {
@@ -56,7 +65,7 @@ func newTestClusterMaintenanceSchedule(t *testing.T, getStatus int, getBody stri
 			return
 		}
 		w.WriteHeader(getStatus)
-		_, _ = w.Write([]byte(getBody))
+		_, _ = w.Write([]byte(responseBody))
 	})
 	return &ClusterMaintenanceSchedule{Data: data}, fake
 }
@@ -163,9 +172,8 @@ func TestClusterMaintenanceScheduleCreate(t *testing.T) {
 			if tt.expectedPutBody != "" {
 				require.Len(t, fake.putBodies, 1)
 				assert.JSONEq(t, tt.expectedPutBody, fake.putBodies[0])
-			} else {
-				assert.Equal(t, tt.queueAt, got.QueueAt.ValueString(), "the planned queue_at string is kept for the same instant")
 			}
+			assert.Equal(t, tt.queueAt, got.QueueAt.ValueString(), "state must hold the planned queue_at string")
 			assert.Equal(t, "queued", got.CurrentState.ValueString())
 			assert.Equal(t, "8.0.3", got.VersionId.ValueString())
 			assert.False(t, got.Window.IsNull())
@@ -215,6 +223,9 @@ func TestClusterMaintenanceScheduleUpdate(t *testing.T) {
 	assert.Equal(t, []string{http.MethodPut, http.MethodGet}, fake.calls())
 	require.Len(t, fake.putBodies, 1)
 	assert.JSONEq(t, `{"queueAt":"2026-12-12T04:00:00Z"}`, fake.putBodies[0])
+	var got providerschema.ClusterMaintenanceSchedule
+	require.False(t, resp.State.Get(ctx, &got).HasError())
+	assert.Equal(t, "2026-12-12T04:00:00Z", got.QueueAt.ValueString())
 }
 
 func TestClusterMaintenanceScheduleDeleteMakesNoCall(t *testing.T) {
