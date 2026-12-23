@@ -21,8 +21,12 @@ import (
 const testClusterUpgradeID = "11111111-2222-3333-4444-555555555555"
 
 func testClusterUpgradeBody(state string) string {
+	return testClusterUpgradeBodyWith(state, "8.0.3", "2026-12-13T02:30:00Z")
+}
+
+func testClusterUpgradeBodyWith(state, versionId, queueAt string) string {
 	return `{"id":"` + testClusterUpgradeID + `","title":"Upgrade","description":"","priority":"critical","initiatedBy":"selfService",` +
-		`"currentState":"` + state + `","versionId":"8.0.3","queueAt":"2026-12-13T02:30:00Z",` +
+		`"currentState":"` + state + `","versionId":"` + versionId + `","queueAt":"` + queueAt + `",` +
 		`"window":{"startDate":"2026-12-06T00:00:00Z","endDate":"2026-12-20T00:00:00Z"}}`
 }
 
@@ -114,8 +118,31 @@ func testClusterUpgradeState() providerschema.ClusterSelfServiceUpgrade {
 
 func storedClusterUpgradeState(t *testing.T) tfsdk.State {
 	t.Helper()
+	return clusterUpgradeStateOf(t, testClusterUpgradeState())
+}
+
+// unobservedClusterUpgradeState is what a create leaves when it times out before the record appears.
+func unobservedClusterUpgradeState(t *testing.T) tfsdk.State {
+	t.Helper()
+	model := testClusterUpgradeState()
+	model.CurrentState = types.StringNull()
+	return clusterUpgradeStateOf(t, model)
+}
+
+// importedClusterUpgradeState is what ImportState hands to Read: only id, holding the import string.
+func importedClusterUpgradeState(t *testing.T) tfsdk.State {
+	t.Helper()
+	return clusterUpgradeStateOf(t, providerschema.ClusterSelfServiceUpgrade{
+		Id: types.StringValue("id=" + testClusterUpgradeID + ",cluster_id=" + testClusterID +
+			",project_id=" + testProjectID + ",organization_id=" + testOrgID),
+		Audit: types.ObjectNull(providerschema.CouchbaseAuditData{}.AttributeTypes()),
+	})
+}
+
+func clusterUpgradeStateOf(t *testing.T, model providerschema.ClusterSelfServiceUpgrade) tfsdk.State {
+	t.Helper()
 	state := tfsdk.State{Schema: ClusterSelfServiceUpgradeSchema()}
-	require.False(t, state.Set(context.Background(), testClusterUpgradeState()).HasError())
+	require.False(t, state.Set(context.Background(), model).HasError())
 	return state
 }
 
@@ -197,30 +224,67 @@ func TestClusterSelfServiceUpgradeCreate(t *testing.T) {
 func TestClusterSelfServiceUpgradeRead(t *testing.T) {
 	tests := []struct {
 		name          string
+		state         func(*testing.T) tfsdk.State // defaults to storedClusterUpgradeState
 		get           scriptedResponse
 		expectRemoved bool
+		expectWarning bool
 		expectError   bool
 		expectedState string
 	}{
 		{name: "record is refreshed", get: scriptedResponse{http.StatusOK, testClusterUpgradeBody("queued")}, expectedState: "queued"},
 		{name: "404 removes the resource", get: scriptedResponse{http.StatusNotFound, testNotFound}, expectRemoved: true},
 		{name: "403 keeps the state", get: scriptedResponse{http.StatusForbidden, `{"code":1002,"message":"forbidden","httpStatusCode":403}`}, expectError: true},
+		{
+			name:          "404 keeps an upgrade whose record was never seen",
+			state:         unobservedClusterUpgradeState,
+			get:           scriptedResponse{http.StatusNotFound, testNotFound},
+			expectWarning: true,
+		},
+		{
+			name:          "a record that appears late is refreshed",
+			state:         unobservedClusterUpgradeState,
+			get:           scriptedResponse{http.StatusOK, testClusterUpgradeBody("pending")},
+			expectedState: "pending",
+		},
+		{
+			name:          "import reads version_id",
+			state:         importedClusterUpgradeState,
+			get:           scriptedResponse{http.StatusOK, testClusterUpgradeBody("completed")},
+			expectedState: "completed",
+		},
+		{
+			name:        "import without a reported version is refused",
+			state:       importedClusterUpgradeState,
+			get:         scriptedResponse{http.StatusOK, strings.Replace(testClusterUpgradeBody("completed"), `"versionId":"8.0.3",`, "", 1)},
+			expectError: true,
+		},
+		{
+			name:          "import of an unknown id finds nothing",
+			state:         importedClusterUpgradeState,
+			get:           scriptedResponse{http.StatusNotFound, testNotFound},
+			expectRemoved: true,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			r, _ := newTestClusterSelfServiceUpgrade(t, map[string][]scriptedResponse{http.MethodGet: {tt.get}})
-			state := storedClusterUpgradeState(t)
+			if tt.state == nil {
+				tt.state = storedClusterUpgradeState
+			}
+			state := tt.state(t)
 			resp := &resource.ReadResponse{State: state}
 
 			r.Read(context.Background(), resource.ReadRequest{State: state}, resp)
 
 			require.Equal(t, tt.expectError, resp.Diagnostics.HasError(), resp.Diagnostics)
+			assert.Equal(t, tt.expectWarning, resp.Diagnostics.WarningsCount() > 0, resp.Diagnostics)
 			assert.Equal(t, tt.expectRemoved, resp.State.Raw.IsNull())
 			if tt.expectedState != "" {
 				var got providerschema.ClusterSelfServiceUpgrade
 				require.False(t, resp.State.Get(context.Background(), &got).HasError())
 				assert.Equal(t, tt.expectedState, got.CurrentState.ValueString())
+				assert.Equal(t, "8.0.3", got.VersionId.ValueString())
 			}
 		})
 	}
@@ -230,6 +294,7 @@ func TestClusterSelfServiceUpgradeUpdateSendsOnlyChangedFields(t *testing.T) {
 	tests := []struct {
 		name         string
 		plan         providerschema.ClusterSelfServiceUpgrade
+		readBack     string
 		expectedPut  string
 		expectNoPut  bool
 		expectedCall []string
@@ -237,18 +302,21 @@ func TestClusterSelfServiceUpgradeUpdateSendsOnlyChangedFields(t *testing.T) {
 		{
 			name:         "version only",
 			plan:         testClusterUpgradePlan("8.0.4", "2026-12-13T02:30:00Z"),
+			readBack:     testClusterUpgradeBodyWith("pending", "8.0.4", "2026-12-13T02:30:00Z"),
 			expectedPut:  `{"versionId":"8.0.4"}`,
 			expectedCall: []string{http.MethodPut, http.MethodGet},
 		},
 		{
 			name:         "queue_at only",
 			plan:         testClusterUpgradePlan("8.0.3", "2026-12-14T02:30:00Z"),
+			readBack:     testClusterUpgradeBodyWith("pending", "8.0.3", "2026-12-14T02:30:00Z"),
 			expectedPut:  `{"queueAt":"2026-12-14T02:30:00Z"}`,
 			expectedCall: []string{http.MethodPut, http.MethodGet},
 		},
 		{
 			name:         "same queue_at instant in another format sends nothing",
 			plan:         testClusterUpgradePlan("8.0.3", "2026-12-13T02:30:00+00:00"),
+			readBack:     testClusterUpgradeBody("pending"),
 			expectNoPut:  true,
 			expectedCall: []string{http.MethodGet},
 		},
@@ -259,7 +327,7 @@ func TestClusterSelfServiceUpgradeUpdateSendsOnlyChangedFields(t *testing.T) {
 			ctx := context.Background()
 			r, fake := newTestClusterSelfServiceUpgrade(t, map[string][]scriptedResponse{
 				http.MethodPut: {{http.StatusNoContent, ""}},
-				http.MethodGet: {{http.StatusOK, testClusterUpgradeBody("pending")}},
+				http.MethodGet: {{http.StatusOK, tt.readBack}},
 			})
 			state := storedClusterUpgradeState(t)
 			plan := tfsdk.Plan{Schema: ClusterSelfServiceUpgradeSchema()}
@@ -271,6 +339,10 @@ func TestClusterSelfServiceUpgradeUpdateSendsOnlyChangedFields(t *testing.T) {
 
 			require.False(t, resp.Diagnostics.HasError(), resp.Diagnostics)
 			assert.Equal(t, tt.expectedCall, fake.calls())
+			var got providerschema.ClusterSelfServiceUpgrade
+			require.False(t, resp.State.Get(ctx, &got).HasError())
+			assert.Equal(t, tt.plan.VersionId, got.VersionId)
+			assert.Equal(t, tt.plan.QueueAt.ValueString(), got.QueueAt.ValueString())
 			if tt.expectNoPut {
 				assert.Empty(t, fake.bodiesOf(http.MethodPut))
 				return
@@ -284,10 +356,11 @@ func TestClusterSelfServiceUpgradeUpdateSendsOnlyChangedFields(t *testing.T) {
 func TestClusterSelfServiceUpgradeDelete(t *testing.T) {
 	tests := []struct {
 		name          string
+		unobserved    bool
 		gets          []scriptedResponse
 		deletes       []scriptedResponse
 		expectedCalls []string
-		expectError   bool
+		expectedError string
 	}{
 		{
 			name:          "pending upgrade is cancelled",
@@ -310,7 +383,22 @@ func TestClusterSelfServiceUpgradeDelete(t *testing.T) {
 			gets:          []scriptedResponse{{http.StatusOK, testClusterUpgradeBody("queued")}},
 			deletes:       []scriptedResponse{{http.StatusNotFound, testNotFound}},
 			expectedCalls: []string{http.MethodGet, http.MethodDelete, http.MethodGet},
-			expectError:   true,
+			expectedError: "still active",
+		},
+		{
+			name:          "never seen upgrade is cancelled despite the 404",
+			unobserved:    true,
+			gets:          []scriptedResponse{{http.StatusNotFound, testNotFound}},
+			deletes:       []scriptedResponse{{http.StatusNoContent, ""}},
+			expectedCalls: []string{http.MethodGet, http.MethodDelete},
+		},
+		{
+			name:          "never seen upgrade stays in state when the cancel is not confirmed",
+			unobserved:    true,
+			gets:          []scriptedResponse{{http.StatusNotFound, testNotFound}},
+			deletes:       []scriptedResponse{{http.StatusNotFound, testNotFound}},
+			expectedCalls: []string{http.MethodGet, http.MethodDelete, http.MethodGet},
+			expectedError: "could not be confirmed",
 		},
 	}
 
@@ -321,14 +409,17 @@ func TestClusterSelfServiceUpgradeDelete(t *testing.T) {
 				http.MethodDelete: tt.deletes,
 			})
 			state := storedClusterUpgradeState(t)
+			if tt.unobserved {
+				state = unobservedClusterUpgradeState(t)
+			}
 			resp := &resource.DeleteResponse{State: state}
 
 			r.Delete(context.Background(), resource.DeleteRequest{State: state}, resp)
 
 			assert.Equal(t, tt.expectedCalls, fake.calls())
-			require.Equal(t, tt.expectError, resp.Diagnostics.HasError(), resp.Diagnostics)
-			if tt.expectError {
-				assert.True(t, strings.Contains(resp.Diagnostics.Errors()[0].Detail(), "still active"))
+			require.Equal(t, tt.expectedError != "", resp.Diagnostics.HasError(), resp.Diagnostics)
+			if tt.expectedError != "" {
+				assert.Contains(t, resp.Diagnostics.Errors()[0].Detail(), tt.expectedError)
 			}
 		})
 	}
