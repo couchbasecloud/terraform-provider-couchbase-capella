@@ -73,6 +73,10 @@ type Access struct {
 type Resources struct {
 	// Buckets contains the details of all buckets with scope and collection level information to which the access applies.
 	Buckets []BucketResource `tfsdk:"buckets"`
+	// Catalogs are the external catalogs that catalog-scoped privileges are granted on.
+	Catalogs []types.String `tfsdk:"catalogs"`
+	// Credentials are the external credential IDs that credential-scoped privileges are granted on.
+	Credentials []types.String `tfsdk:"credentials"`
 }
 
 // BucketResource contains the details of a single bucket with scope and collection level information.

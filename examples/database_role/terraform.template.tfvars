@@ -31,6 +31,15 @@ access = [
         }]
       }]
     }
-  }
+  },
+  # External catalog and credential privileges need Couchbase Server 8.5 or later.
+  # {
+  #   privileges = ["externalCatalogSelect"]
+  #   resources  = { catalogs = ["*"] }
+  # },
+  # {
+  #   privileges = ["credentialConsumer"]
+  #   resources  = { credentials = ["<external-credential-id>"] }
+  # }
 ]
 

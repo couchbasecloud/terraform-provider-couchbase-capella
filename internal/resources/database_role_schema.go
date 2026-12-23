@@ -53,6 +53,14 @@ func DatabaseRoleSchema() schema.Schema {
 		},
 	})
 
+	// Fallback descriptions until the published spec exposes these fields.
+	catalogsAttr := stringSetAttribute(optional)
+	catalogsAttr.MarkdownDescription = "The external catalogs to grant catalog-scoped privileges (group `catalog`) on. `*` grants every catalog. Required for those privileges and rejected for any other."
+	capellaschema.AddAttr(resourcesAttrs, "catalogs", databaseRoleBuilder, catalogsAttr)
+	credentialsAttr := stringSetAttribute(optional)
+	credentialsAttr.MarkdownDescription = "The external credential IDs to grant credential-scoped privileges (group `credential`), such as `credentialConsumer`, on. Wildcards (`*`) and internal credentials prefixed `cbc-` are rejected. Required for those privileges and rejected for any other."
+	capellaschema.AddAttr(resourcesAttrs, "credentials", databaseRoleBuilder, credentialsAttr)
+
 	accessAttrs := make(map[string]schema.Attribute)
 	privilegesAttr := stringSetAttribute(required)
 	privilegesAttr.Validators = append(privilegesAttr.Validators, setvalidator.SizeAtLeast(1))

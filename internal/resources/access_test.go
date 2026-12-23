@@ -321,3 +321,59 @@ func TestReadAccessDoesNotMutateAPIResponse(t *testing.T) {
 
 	assert.Equal(t, []providerschema.Access{newAccess("statsRead", newBucket("*"))}, api)
 }
+
+func newNamedAccess(privileges string, catalogs, credentials []string) providerschema.Access {
+	return providerschema.Access{
+		Privileges: newStrings(strings.Split(privileges, ",")...),
+		Resources:  &providerschema.Resources{Catalogs: newStrings(catalogs...), Credentials: newStrings(credentials...)},
+	}
+}
+
+func TestCatalogAndCredentialAccessRoundTrip(t *testing.T) {
+	plan := []providerschema.Access{
+		newNamedAccess("externalCatalogSelect", []string{"glue", "rest1"}, nil),
+		newNamedAccess("credentialConsumer", nil, []string{"cred-1"}),
+	}
+
+	req := createAccessFromSlice(plan)
+	assert.Equal(t, []string{"glue", "rest1"}, req[0].Resources.Catalogs)
+	assert.Nil(t, req[0].Resources.Credentials)
+	assert.Equal(t, []string{"cred-1"}, req[1].Resources.Credentials)
+
+	// The API returns these entries without buckets.
+	req[0].Resources.Buckets, req[1].Resources.Buckets = nil, nil
+	assert.Equal(t, plan, mapAccessFromAPI(req))
+	assert.Equal(t, plan, mapAccessFromSlice(plan))
+}
+
+func TestReadAccessCatalogsAndCredentials(t *testing.T) {
+	state := []providerschema.Access{
+		newAccess("dataRead", newBucket("b1")),
+		newNamedAccess("externalCatalogSelect,externalCatalogInsert", []string{"glue"}, nil),
+		newNamedAccess("credentialConsumer", nil, []string{"cred-1"}),
+	}
+
+	t.Run("regrouped grants keep state", func(t *testing.T) {
+		api := []providerschema.Access{
+			newAccess("dataRead", newBucket("b1")),
+			newNamedAccess("credentialConsumer", nil, []string{"cred-1"}),
+			newNamedAccess("externalCatalogInsert,externalCatalogSelect", []string{"glue"}, nil),
+		}
+		assert.Equal(t, state, readAccess(api, state, nil))
+	})
+
+	t.Run("changed catalogs surface", func(t *testing.T) {
+		api := []providerschema.Access{
+			newAccess("dataRead", newBucket("b1")),
+			newNamedAccess("externalCatalogSelect,externalCatalogInsert", []string{"rest1"}, nil),
+			newNamedAccess("credentialConsumer", nil, []string{"cred-1"}),
+		}
+		assert.Equal(t, api, readAccess(api, state, nil))
+	})
+
+	t.Run("catalog grant is not an every-bucket grant", func(t *testing.T) {
+		api := []providerschema.Access{newAccess("externalCatalogSelect", newBucket("*"))}
+		got := readAccess(api, []providerschema.Access{newNamedAccess("externalCatalogSelect", []string{"*"}, nil)}, nil)
+		assert.Equal(t, api, got)
+	})
+}
