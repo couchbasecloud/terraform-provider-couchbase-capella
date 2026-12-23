@@ -120,8 +120,8 @@ func (c *ClusterSelfServiceUpgrade) Create(ctx context.Context, req resource.Cre
 	resp.Diagnostics.Append(resp.State.Set(ctx, refreshedState)...)
 }
 
-// Read refreshes the state with the upgrade from Capella. A 404 means the upgrade no longer exists;
-// any other error keeps the state.
+// Read refreshes the state with the upgrade from Capella. A 404 means the upgrade no longer exists,
+// unless its record was never seen; any other error keeps the state.
 func (c *ClusterSelfServiceUpgrade) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
 	var state providerschema.ClusterSelfServiceUpgrade
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
@@ -141,6 +141,15 @@ func (c *ClusterSelfServiceUpgrade) Read(ctx context.Context, req resource.ReadR
 	upgrade, err := c.getUpgrade(ctx, IDs)
 	if err != nil {
 		resourceNotFound, errString := api.CheckResourceNotFoundError(err)
+		if resourceNotFound && isUnobservedUpgrade(state) {
+			// A warning, not an error, because an error would also block the destroy that cancels it.
+			resp.Diagnostics.AddWarning(
+				"Cluster self-service upgrade not found yet",
+				"Capella accepted self-service upgrade "+IDs[providerschema.Id]+" but has not returned it since, so it may still be scheduled. "+
+					"It is kept in state: "+errString,
+			)
+			return
+		}
 		if resourceNotFound {
 			tflog.Info(ctx, "resource doesn't exist in remote server removing resource from state file")
 			resp.State.RemoveResource(ctx)
@@ -156,6 +165,16 @@ func (c *ClusterSelfServiceUpgrade) Read(ctx context.Context, req resource.ReadR
 	refreshedState, diags := morphToClusterSelfServiceUpgrade(ctx, IDs, upgrade, state)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	// Only an import has no stored version to fall back on. Without a version the next plan would
+	// replace a finished upgrade with a new one, so refuse the import.
+	if refreshedState.VersionId.IsNull() {
+		resp.Diagnostics.AddError(
+			"Error importing cluster self-service upgrade",
+			"Capella does not report the target version of self-service upgrade "+IDs[providerschema.Id]+", so version_id cannot be set and the upgrade cannot be imported.",
+		)
 		return
 	}
 
@@ -233,7 +252,8 @@ func (c *ClusterSelfServiceUpgrade) Update(ctx context.Context, req resource.Upd
 }
 
 // Delete cancels the upgrade unless it no longer exists or has finished. On any error the resource
-// stays in state, so the next destroy retries; it never leaves state while the upgrade is still active.
+// stays in state, so the next destroy retries; it never leaves state while the upgrade is, or may
+// still be, active.
 func (c *ClusterSelfServiceUpgrade) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
 	var state providerschema.ClusterSelfServiceUpgrade
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
@@ -250,8 +270,9 @@ func (c *ClusterSelfServiceUpgrade) Delete(ctx context.Context, req resource.Del
 		return
 	}
 	upgradeId := IDs[providerschema.Id]
+	unobserved := isUnobservedUpgrade(state)
 
-	done, err := c.isUpgradeGoneOrFinished(ctx, IDs)
+	done, err := c.isUpgradeGoneOrFinished(ctx, IDs, unobserved)
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"Error cancelling cluster self-service upgrade",
@@ -280,12 +301,19 @@ func (c *ClusterSelfServiceUpgrade) Delete(ctx context.Context, req resource.Del
 	}
 
 	// A 404 on cancel only counts once the upgrade is confirmed gone or finished.
-	done, err = c.isUpgradeGoneOrFinished(ctx, IDs)
+	done, err = c.isUpgradeGoneOrFinished(ctx, IDs, unobserved)
 	switch {
 	case err != nil:
 		resp.Diagnostics.AddError(
 			"Error cancelling cluster self-service upgrade",
 			"Cancelling self-service upgrade "+upgradeId+" returned not found, and it could not be read back: "+api.ParseError(err),
+		)
+	case !done && unobserved:
+		resp.Diagnostics.AddError(
+			"Error cancelling cluster self-service upgrade",
+			"Capella accepted self-service upgrade "+upgradeId+" but has not returned it since, so its cancellation could not be confirmed. "+
+				"It is kept in state so that the next destroy retries the cancel. "+
+				"If Capella shows no such upgrade on the cluster, remove it with `terraform state rm`.",
 		)
 	case !done:
 		resp.Diagnostics.AddError(
@@ -369,13 +397,20 @@ func (c *ClusterSelfServiceUpgrade) checkClusterSelfServiceUpgradeStatus(
 	}
 }
 
+// isUnobservedUpgrade reports whether Create saved the upgrade's ID but its record was never read.
+// Capella creates the record after it accepts the upgrade, so a 404 then does not mean it is gone.
+// An import has no organization_id yet; its 404 is a wrong ID.
+func isUnobservedUpgrade(state providerschema.ClusterSelfServiceUpgrade) bool {
+	return !state.OrganizationId.IsNull() && state.CurrentState.IsNull()
+}
+
 // isUpgradeGoneOrFinished reports whether the upgrade no longer exists or is in a final state, in
-// which case there is nothing left to cancel.
-func (c *ClusterSelfServiceUpgrade) isUpgradeGoneOrFinished(ctx context.Context, IDs map[providerschema.Attr]string) (bool, error) {
+// which case there is nothing left to cancel. A 404 does not count as gone for an unobserved upgrade.
+func (c *ClusterSelfServiceUpgrade) isUpgradeGoneOrFinished(ctx context.Context, IDs map[providerschema.Attr]string, unobserved bool) (bool, error) {
 	upgrade, err := c.getUpgrade(ctx, IDs)
 	if err != nil {
 		if resourceNotFound, _ := api.CheckResourceNotFoundError(err); resourceNotFound {
-			return true, nil
+			return !unobserved, nil
 		}
 		return false, err
 	}

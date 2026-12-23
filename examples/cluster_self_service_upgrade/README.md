@@ -51,7 +51,7 @@ Command: `terraform state rm couchbase-capella_cluster_self_service_upgrade.new_
 
 Command: `terraform import couchbase-capella_cluster_self_service_upgrade.new_cluster_self_service_upgrade id=<upgrade_id>,cluster_id=<cluster_id>,project_id=<project_id>,organization_id=<organization_id>`
 
-Running `terraform plan` afterwards shows no changes.
+Running `terraform plan` afterwards shows no changes. An upgrade whose target version Capella does not report cannot be imported.
 
 ## DELETE
 
