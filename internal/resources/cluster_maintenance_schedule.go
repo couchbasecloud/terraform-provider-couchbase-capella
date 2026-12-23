@@ -237,7 +237,8 @@ func (c *ClusterMaintenanceSchedule) rescheduleAndRead(ctx context.Context, IDs 
 	return c.readMaintenance(ctx, IDs, planQueueAt)
 }
 
-// clusterMaintenanceURL is the get and reschedule path of a cluster maintenance record.
+// clusterMaintenanceURL is the get and reschedule path of a cluster maintenance record. A
+// self-service upgrade is read through it too, as its ID is the maintenance ID.
 func clusterMaintenanceURL(hostURL string, IDs map[providerschema.Attr]string, maintenanceId string) string {
 	return fmt.Sprintf("%s/v4/organizations/%s/projects/%s/clusters/%s/maintenances/%s",
 		hostURL, IDs[providerschema.OrganizationId], IDs[providerschema.ProjectId], IDs[providerschema.ClusterId],
