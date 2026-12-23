@@ -144,6 +144,48 @@ func TestClusterMaintenanceWindowCreate(t *testing.T) {
 	assert.Equal(t, testClusterMaintenanceWindowModel(), got)
 }
 
+// The window moves to midnight, so a payload that drops zero values fails.
+func TestClusterMaintenanceWindowUpdate(t *testing.T) {
+	ctx := context.Background()
+	var requests, putBodies []string
+	window := `{"preferredDay":"sunday","preferredHour":2,"preferredMinute":30}`
+	data := newTestProviderData(t, func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.Method+" "+r.URL.Path)
+		if r.Method == http.MethodPut {
+			body, _ := io.ReadAll(r.Body)
+			putBodies = append(putBodies, string(body))
+			window = string(body)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(window))
+	})
+	r := &ClusterMaintenanceWindow{Data: data}
+
+	s := ClusterMaintenanceWindowSchema()
+	state := tfsdk.State{Schema: s}
+	require.False(t, state.Set(ctx, testClusterMaintenanceWindowModel()).HasError())
+	want := testClusterMaintenanceWindowModel()
+	want.PreferredDay = types.StringValue("monday")
+	want.PreferredHour = types.Int64Value(0)
+	want.PreferredMinute = types.Int64Value(0)
+	plan := tfsdk.Plan{Schema: s}
+	require.False(t, plan.Set(ctx, want).HasError())
+	resp := &resource.UpdateResponse{State: state}
+
+	r.Update(ctx, resource.UpdateRequest{Plan: plan, State: state}, resp)
+
+	require.False(t, resp.Diagnostics.HasError(), resp.Diagnostics)
+	windowPath := "/v4/organizations/" + testOrgID + "/projects/" + testProjectID + "/clusters/" + testClusterID + "/maintenanceWindow"
+	assert.Equal(t, []string{http.MethodPut + " " + windowPath, http.MethodGet + " " + windowPath}, requests)
+	require.Len(t, putBodies, 1)
+	assert.JSONEq(t, `{"preferredDay":"monday","preferredHour":0,"preferredMinute":0}`, putBodies[0])
+	var got providerschema.ClusterMaintenanceWindow
+	require.False(t, resp.State.Get(ctx, &got).HasError())
+	assert.Equal(t, want, got)
+}
+
 func TestClusterMaintenanceWindowRead(t *testing.T) {
 	tests := []struct {
 		name          string
