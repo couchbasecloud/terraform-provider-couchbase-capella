@@ -9,7 +9,8 @@ import (
 var outboundPrivateEndpointsBuilder = capellaschema.NewSchemaBuilder("outboundPrivateEndpoints", "OutboundPrivateEndpoint")
 
 // OutboundPrivateEndpointsSchema returns the schema for the outbound_private_endpoints data source.
-// Each item matches the couchbase-capella_outbound_private_endpoint resource's attributes.
+// Each item has the couchbase-capella_outbound_private_endpoint resource's attributes and
+// status_checked_at.
 func OutboundPrivateEndpointsSchema() schema.Schema {
 	attrs := make(map[string]schema.Attribute)
 
@@ -22,51 +23,7 @@ func OutboundPrivateEndpointsSchema() schema.Schema {
 	capellaschema.AddAttr(dataAttrs, "organization_id", outboundPrivateEndpointsBuilder, computedString())
 	capellaschema.AddAttr(dataAttrs, "project_id", outboundPrivateEndpointsBuilder, computedString())
 	capellaschema.AddAttr(dataAttrs, "cluster_id", outboundPrivateEndpointsBuilder, computedString())
-	capellaschema.AddAttr(dataAttrs, "name", outboundPrivateEndpointsBuilder, computedString())
-	capellaschema.AddAttr(dataAttrs, "endpoint_type", outboundPrivateEndpointsBuilder, computedString())
-	capellaschema.AddAttr(dataAttrs, "service_name", outboundPrivateEndpointsBuilder, computedString())
-	capellaschema.AddAttr(dataAttrs, "hostname", outboundPrivateEndpointsBuilder, computedString())
-
-	cloudProviderAttrs := make(map[string]schema.Attribute)
-	capellaschema.AddAttr(cloudProviderAttrs, "type", outboundPrivateEndpointsBuilder, computedString(), "OutboundPrivateEndpointCloudProvider")
-	capellaschema.AddAttr(cloudProviderAttrs, "region", outboundPrivateEndpointsBuilder, computedString(), "OutboundPrivateEndpointCloudProvider")
-	capellaschema.AddAttr(dataAttrs, "cloud_provider", outboundPrivateEndpointsBuilder, &schema.SingleNestedAttribute{
-		Computed:   true,
-		Attributes: cloudProviderAttrs,
-	})
-
-	capellaschema.AddAttr(dataAttrs, "provider_endpoint_id", outboundPrivateEndpointsBuilder, computedString())
-	capellaschema.AddAttr(dataAttrs, "status", outboundPrivateEndpointsBuilder, computedString())
-	capellaschema.AddAttr(dataAttrs, "failure_reason", outboundPrivateEndpointsBuilder, computedString())
-	capellaschema.AddAttr(dataAttrs, "provider_status", outboundPrivateEndpointsBuilder, computedString())
-	capellaschema.AddAttr(dataAttrs, "is_custom_hostname", outboundPrivateEndpointsBuilder, computedBool())
-	capellaschema.AddAttr(dataAttrs, "ip_addresses", outboundPrivateEndpointsBuilder, computedStringList())
-
-	awsIpAddressAttrs := make(map[string]schema.Attribute)
-	capellaschema.AddAttr(awsIpAddressAttrs, "ip_address", outboundPrivateEndpointsBuilder, computedString(), "AWSOutboundPrivateEndpointIpAddress")
-	capellaschema.AddAttr(awsIpAddressAttrs, "availability_zone", outboundPrivateEndpointsBuilder, computedString(), "AWSOutboundPrivateEndpointIpAddress")
-
-	awsAttrs := make(map[string]schema.Attribute)
-	capellaschema.AddAttr(awsAttrs, "regional_dns_name", outboundPrivateEndpointsBuilder, computedString(), "AWSOutboundPrivateEndpoint")
-	capellaschema.AddAttr(awsAttrs, "ip_addresses", outboundPrivateEndpointsBuilder, &schema.ListNestedAttribute{
-		Computed: true,
-		NestedObject: schema.NestedAttributeObject{
-			Attributes: awsIpAddressAttrs,
-		},
-	}, "AWSOutboundPrivateEndpoint")
-	capellaschema.AddAttr(awsAttrs, "availability_zones", outboundPrivateEndpointsBuilder, computedStringList(), "AWSOutboundPrivateEndpoint")
-
-	providerConfigAttrs := make(map[string]schema.Attribute)
-	capellaschema.AddAttr(providerConfigAttrs, "aws", outboundPrivateEndpointsBuilder, &schema.SingleNestedAttribute{
-		Computed:   true,
-		Attributes: awsAttrs,
-	})
-	capellaschema.AddAttr(dataAttrs, "provider_config", outboundPrivateEndpointsBuilder, &schema.SingleNestedAttribute{
-		Computed:   true,
-		Attributes: providerConfigAttrs,
-	})
-
-	capellaschema.AddAttr(dataAttrs, "audit", outboundPrivateEndpointsBuilder, computedAudit())
+	addOutboundPrivateEndpointAttrs(dataAttrs, outboundPrivateEndpointsBuilder)
 
 	capellaschema.AddAttr(attrs, "data", outboundPrivateEndpointsBuilder, &schema.ListNestedAttribute{
 		Computed: true,
@@ -77,7 +34,9 @@ func OutboundPrivateEndpointsSchema() schema.Schema {
 
 	return schema.Schema{
 		MarkdownDescription: "The data source to retrieve every outbound private endpoint on a cluster, newest first. " +
-			"Pending, failed and deleting endpoints are included.",
+			"Pending, failed and deleting endpoints are included. " +
+			"Each status is the last one Capella saved, read from the cloud at status_checked_at. " +
+			"To read the current status of a linked or rejected endpoint, use the couchbase-capella_outbound_private_endpoint data source.",
 		Attributes: attrs,
 	}
 }

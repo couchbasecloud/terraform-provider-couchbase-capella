@@ -3,12 +3,12 @@
 page_title: "couchbase-capella_outbound_private_endpoints Data Source - terraform-provider-couchbase-capella"
 subcategory: ""
 description: |-
-  The data source to retrieve every outbound private endpoint on a cluster, newest first. Pending, failed and deleting endpoints are included.
+  The data source to retrieve every outbound private endpoint on a cluster, newest first. Pending, failed and deleting endpoints are included. Each status is the last one Capella saved, read from the cloud at status_checked_at. To read the current status of a linked or rejected endpoint, use the couchbase-capella_outbound_private_endpoint data source.
 ---
 
 # couchbase-capella_outbound_private_endpoints (Data Source)
 
-The data source to retrieve every outbound private endpoint on a cluster, newest first. Pending, failed and deleting endpoints are included.
+The data source to retrieve every outbound private endpoint on a cluster, newest first. Pending, failed and deleting endpoints are included. Each status is the last one Capella saved, read from the cloud at status_checked_at. To read the current status of a linked or rejected endpoint, use the couchbase-capella_outbound_private_endpoint data source.
 
 ## Example Usage
 
@@ -25,9 +25,9 @@ data "couchbase-capella_outbound_private_endpoints" "existing_outbound_private_e
 
 ### Required
 
-- `cluster_id` (String)
-- `organization_id` (String)
-- `project_id` (String)
+- `cluster_id` (String) The GUID4 ID of the cluster.
+- `organization_id` (String) The GUID4 ID of the organization.
+- `project_id` (String) The GUID4 ID of the project.
 
 ### Read-Only
 
@@ -38,9 +38,9 @@ data "couchbase-capella_outbound_private_endpoints" "existing_outbound_private_e
 
 Read-Only:
 
-- `audit` (Attributes) (see [below for nested schema](#nestedatt--data--audit))
+- `audit` (Attributes) Couchbase audit data. (see [below for nested schema](#nestedatt--data--audit))
 - `cloud_provider` (Attributes) (see [below for nested schema](#nestedatt--data--cloud_provider))
-- `cluster_id` (String)
+- `cluster_id` (String) The GUID4 ID of the cluster.
 - `endpoint_type` (String)
 - `failure_reason` (String)
 - `hostname` (String)
@@ -48,24 +48,27 @@ Read-Only:
 - `ip_addresses` (List of String)
 - `is_custom_hostname` (Boolean)
 - `name` (String)
-- `organization_id` (String)
-- `project_id` (String)
+- `organization_id` (String) The GUID4 ID of the organization.
+- `project_id` (String) The GUID4 ID of the project.
 - `provider_config` (Attributes) (see [below for nested schema](#nestedatt--data--provider_config))
 - `provider_endpoint_id` (String)
 - `provider_status` (String)
 - `service_name` (String)
 - `status` (String)
+- `status_checked_at` (String)
 
 <a id="nestedatt--data--audit"></a>
 ### Nested Schema for `data.audit`
 
 Read-Only:
 
-- `created_at` (String)
-- `created_by` (String)
-- `modified_at` (String)
-- `modified_by` (String)
-- `version` (Number)
+- `created_at` (String) - The RFC3339 timestamp associated with when the resource was initially created.
+ - **Format**: Date-time in RFC3339 format
+- `created_by` (String) - The user who created the resource; this will be a UUID4 ID for standard users and will be a string such as "internal-support" for internal Couchbase support users.
+- `modified_at` (String) - The RFC3339 timestamp associated with when the resource was last modified.
+ - **Format**: Date-time in RFC3339 format
+- `modified_by` (String) - The user who last modified the resource; this will be a UUID4 ID for standard users and will be a string such as "internal-support" for internal Couchbase support users.
+- `version` (Number) - The version of the document. This value is incremented each time the resource is modified.
 
 
 <a id="nestedatt--data--cloud_provider"></a>

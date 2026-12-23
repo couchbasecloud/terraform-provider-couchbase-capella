@@ -231,6 +231,8 @@ func testAccOutboundPrivateEndpointsListsResource(dataReference, resourceReferen
 				errs = append(errs, fmt.Sprintf("%s: resource %q, list %q", attr, want, got))
 			}
 		}
+		// Only the data sources have the time the status was read.
+		delete(listed, "status_checked_at")
 		for attr := range listed {
 			if attr != "%" && (sameStatus || !outboundPrivateEndpointMoves(attr)) {
 				errs = append(errs, fmt.Sprintf("%s: only in the list", attr))

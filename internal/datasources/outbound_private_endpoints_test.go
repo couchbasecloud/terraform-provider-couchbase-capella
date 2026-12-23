@@ -48,14 +48,14 @@ func (p *outboundPrivateEndpointsTestProvider) Resources(context.Context) []func
 }
 
 func (p *outboundPrivateEndpointsTestProvider) DataSources(context.Context) []func() datasource.DataSource {
-	return []func() datasource.DataSource{NewOutboundPrivateEndpoints}
+	return []func() datasource.DataSource{NewOutboundPrivateEndpoint, NewOutboundPrivateEndpoints}
 }
 
-// outboundPrivateEndpointsFactories serves the list route from a fake that answers with code and
-// body, and fails any other request.
-func outboundPrivateEndpointsFactories(t *testing.T, code int, body string) map[string]func() (tfprotov6.ProviderServer, error) {
+// outboundPrivateEndpointsFactories serves the route at subPath under the cluster's outbound private
+// endpoints from a fake that answers with code and body, and fails any other request.
+func outboundPrivateEndpointsFactories(t *testing.T, subPath string, code int, body string) map[string]func() (tfprotov6.ProviderServer, error) {
 	t.Helper()
-	wantPath := fmt.Sprintf("/v4/organizations/%s/projects/%s/clusters/%s/outboundPrivateEndpoints", opesOrgID, opesProjectID, opesClusterID)
+	wantPath := fmt.Sprintf("/v4/organizations/%s/projects/%s/clusters/%s/outboundPrivateEndpoints%s", opesOrgID, opesProjectID, opesClusterID, subPath)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != wantPath {
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
@@ -93,6 +93,7 @@ data "couchbase-capella_outbound_private_endpoints" "test" {
 		"providerEndpointId": "vpce-0a1b2c3d4e5f67890",
 		"status": "linked",
 		"providerStatus": "available",
+		"statusCheckedAt": "2026-12-20T09:15:00Z",
 		"hostname": "cng.acme.example.com",
 		"isCustomHostname": true,
 		"ipAddresses": ["10.0.4.21"],
@@ -147,6 +148,7 @@ data "couchbase-capella_outbound_private_endpoints" "test" {
 				tfresource.TestCheckResourceAttr(opesDataSource, "data.0.status", "linked"),
 				tfresource.TestCheckNoResourceAttr(opesDataSource, "data.0.failure_reason"),
 				tfresource.TestCheckResourceAttr(opesDataSource, "data.0.provider_status", "available"),
+				tfresource.TestCheckResourceAttr(opesDataSource, "data.0.status_checked_at", "2026-12-20T09:15:00Z"),
 				tfresource.TestCheckResourceAttr(opesDataSource, "data.0.hostname", "cng.acme.example.com"),
 				tfresource.TestCheckResourceAttr(opesDataSource, "data.0.is_custom_hostname", "true"),
 				tfresource.TestCheckResourceAttr(opesDataSource, "data.0.ip_addresses.#", "1"),
@@ -171,6 +173,7 @@ data "couchbase-capella_outbound_private_endpoints" "test" {
 				tfresource.TestCheckNoResourceAttr(opesDataSource, "data.1.hostname"),
 				tfresource.TestCheckNoResourceAttr(opesDataSource, "data.1.provider_endpoint_id"),
 				tfresource.TestCheckNoResourceAttr(opesDataSource, "data.1.provider_status"),
+				tfresource.TestCheckNoResourceAttr(opesDataSource, "data.1.status_checked_at"),
 				tfresource.TestCheckResourceAttr(opesDataSource, "data.1.is_custom_hostname", "false"),
 				tfresource.TestCheckResourceAttr(opesDataSource, "data.1.ip_addresses.#", "0"),
 				tfresource.TestCheckNoResourceAttr(opesDataSource, "data.1.provider_config.aws.regional_dns_name"),
@@ -203,7 +206,7 @@ data "couchbase-capella_outbound_private_endpoints" "test" {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tfresource.UnitTest(t, tfresource.TestCase{
-				ProtoV6ProviderFactories: outboundPrivateEndpointsFactories(t, tt.code, tt.body),
+				ProtoV6ProviderFactories: outboundPrivateEndpointsFactories(t, "", tt.code, tt.body),
 				Steps: []tfresource.TestStep{{
 					Config:      config,
 					Check:       tt.check,

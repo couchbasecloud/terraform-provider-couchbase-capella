@@ -108,7 +108,7 @@ func (o *OutboundPrivateEndpoint) Validate() (map[Attr]string, error) {
 }
 
 // NewOutboundPrivateEndpoint builds the Terraform state from the API's endpoint. The resource and
-// the outbound_private_endpoints data source both use it, so they map every field the same way.
+// the data sources all use it, so they map every field the same way.
 func NewOutboundPrivateEndpoint(
 	ctx context.Context,
 	endpoint *outboundpe.GetOutboundPrivateEndpointResponse,

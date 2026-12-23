@@ -4,6 +4,8 @@ This example shows how to list the outbound private endpoints on a Capella clust
 
 The list is newest first and has no paging, since a cluster holds at most its endpoint limit. Pending, failed and deleting endpoints are included. `provider_config.aws` is only set on AWS clusters.
 
+Each `status` is the last one Capella saved, read from the cloud at `status_checked_at`. To read the current status of a `linked` or `rejected` endpoint, use the `couchbase-capella_outbound_private_endpoint` data source.
+
 To run, configure your Couchbase Capella provider as described in README in the root of this project.
 
 ## List
@@ -64,6 +66,7 @@ Changes to Outputs:
               + provider_status      = "available"
               + service_name         = "com.amazonaws.vpce.us-east-1.vpce-svc-0123456789abcdef0"
               + status               = "linked"
+              + status_checked_at    = "2026-12-20T09:15:00Z"
             },
         ]
       + organization_id = "ffffffff-aaaa-1414-eeee-000000000000"
@@ -131,6 +134,7 @@ Changes to Outputs:
               + provider_status      = "available"
               + service_name         = "com.amazonaws.vpce.us-east-1.vpce-svc-0123456789abcdef0"
               + status               = "linked"
+              + status_checked_at    = "2026-12-20T09:15:00Z"
             },
         ]
       + organization_id = "ffffffff-aaaa-1414-eeee-000000000000"
