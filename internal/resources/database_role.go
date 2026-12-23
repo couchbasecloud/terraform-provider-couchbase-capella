@@ -282,7 +282,7 @@ func (r *DatabaseRole) ImportState(ctx context.Context, req resource.ImportState
 }
 
 // clusterOnlyPrivileges returns the privileges that take no resources: the
-// privileges endpoint gives them no bucket template.
+// privileges endpoint gives them no bucket, catalog or credential template.
 func (r *DatabaseRole) clusterOnlyPrivileges(ctx context.Context, organizationId, projectId, clusterId string) (map[string]bool, error) {
 	url := fmt.Sprintf("%s/v4/organizations/%s/projects/%s/clusters/%s/privileges", r.HostURL, organizationId, projectId, clusterId)
 	cfg := api.EndpointCfg{Url: url, Method: http.MethodGet, SuccessStatus: http.StatusOK}
@@ -298,7 +298,7 @@ func (r *DatabaseRole) clusterOnlyPrivileges(ctx context.Context, organizationId
 
 	clusterOnly := make(map[string]bool)
 	for _, p := range privileges.Data {
-		if p.Resources == nil || len(p.Resources.Buckets) == 0 {
+		if p.Resources == nil || (len(p.Resources.Buckets) == 0 && p.Resources.Catalogs == nil && p.Resources.Credentials == nil) {
 			clusterOnly[p.Name] = true
 		}
 	}

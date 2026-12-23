@@ -137,6 +137,14 @@ func computedResourcesAttribute(builder *capellaschema.SchemaBuilder) *schema.Si
 		},
 	})
 
+	// Fallback descriptions until the published spec exposes these fields.
+	catalogsAttr := computedStringList()
+	catalogsAttr.MarkdownDescription = "The external catalogs the privileges apply to. On a privilege, `*` means the catalogs are configurable."
+	capellaschema.AddAttr(resourcesAttrs, "catalogs", builder, catalogsAttr)
+	credentialsAttr := computedStringList()
+	credentialsAttr.MarkdownDescription = "The external credential IDs the privileges apply to. On a privilege, `*` means the credential IDs are configurable."
+	capellaschema.AddAttr(resourcesAttrs, "credentials", builder, credentialsAttr)
+
 	return &schema.SingleNestedAttribute{
 		Computed:   true,
 		Attributes: resourcesAttrs,

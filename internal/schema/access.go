@@ -32,3 +32,31 @@ func MapBucketsFromAPI(buckets []api.Bucket) []BucketResource {
 	}
 	return result
 }
+
+// MapResourcesFromAPI converts API resources to the provider schema Resources, or nil when the
+// API sets none of them.
+func MapResourcesFromAPI(res *api.AccessibleResources) *Resources {
+	if res == nil || (res.Buckets == nil && res.Catalogs == nil && res.Credentials == nil) {
+		return nil
+	}
+	result := &Resources{
+		Catalogs:    mapStringsFromAPI(res.Catalogs),
+		Credentials: mapStringsFromAPI(res.Credentials),
+	}
+	if res.Buckets != nil {
+		result.Buckets = MapBucketsFromAPI(res.Buckets)
+	}
+	return result
+}
+
+// mapStringsFromAPI keeps nil as nil so an absent list stays null in state.
+func mapStringsFromAPI(values []string) []types.String {
+	if values == nil {
+		return nil
+	}
+	result := make([]types.String, len(values))
+	for i, v := range values {
+		result[i] = types.StringValue(v)
+	}
+	return result
+}

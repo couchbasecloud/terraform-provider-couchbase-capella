@@ -65,6 +65,10 @@ type CreateDatabaseCredentialRequest struct {
 type AccessibleResources struct {
 	// Buckets contains the details of all buckets with scope and collection level information to which the access applies.
 	Buckets []Bucket `json:"buckets"`
+	// Catalogs are the external catalogs that catalog-scoped privileges are granted on.
+	Catalogs []string `json:"catalogs,omitempty"`
+	// Credentials are the external credential IDs that credential-scoped privileges are granted on.
+	Credentials []string `json:"credentials,omitempty"`
 }
 
 // Bucket contains the details of a single bucket with scope and collection level information.

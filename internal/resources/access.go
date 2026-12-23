@@ -2,6 +2,7 @@ package resources
 
 import (
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -51,9 +52,25 @@ func createAccessFromSlice(access []providerschema.Access) []api.Access {
 			result[i].Resources = &api.AccessibleResources{Buckets: make([]api.Bucket, 0)}
 			continue
 		}
-		if acc.Resources.Buckets != nil {
-			result[i].Resources = &api.AccessibleResources{Buckets: convertBuckets(acc.Resources.Buckets)}
+		res := acc.Resources
+		if res.Buckets != nil || res.Catalogs != nil || res.Credentials != nil {
+			result[i].Resources = &api.AccessibleResources{
+				Buckets:     convertBuckets(res.Buckets),
+				Catalogs:    convertStrings(res.Catalogs),
+				Credentials: convertStrings(res.Credentials),
+			}
 		}
+	}
+	return result
+}
+
+func convertStrings(values []types.String) []string {
+	if values == nil {
+		return nil
+	}
+	result := make([]string, len(values))
+	for i, v := range values {
+		result[i] = v.ValueString()
 	}
 	return result
 }
@@ -89,9 +106,7 @@ func mapAccessFromAPI(apiAccess []api.Access) []providerschema.Access {
 		for j, permission := range acc.Privileges {
 			access[i].Privileges[j] = types.StringValue(permission)
 		}
-		if acc.Resources != nil && acc.Resources.Buckets != nil {
-			access[i].Resources = &providerschema.Resources{Buckets: providerschema.MapBucketsFromAPI(acc.Resources.Buckets)}
-		}
+		access[i].Resources = providerschema.MapResourcesFromAPI(acc.Resources)
 	}
 	return access
 }
@@ -126,19 +141,30 @@ func readAccess(apiAccess, stateAccess []providerschema.Access, clusterOnly map[
 	return reconcileAccess(apiAccess, stateAccess)
 }
 
-// grant is one privilege on one keyspace. An empty scope or collection means
-// everything at that level.
-type grant struct{ privilege, bucket, scope, collection string }
+// grant is one privilege on one keyspace, external catalog or external
+// credential. An empty scope or collection means everything at that level.
+type grant struct{ privilege, bucket, scope, collection, catalog, credential string }
 
 // accessGrants flattens access into one grant per privilege and keyspace,
-// however the entries group them. Omitted resources or no buckets mean every
-// bucket, the same as a lone "*" bucket, as the API treats them.
+// catalog or credential, however the entries group them. Omitted resources or
+// no buckets, catalogs or credentials mean every bucket, the same as a lone "*"
+// bucket, as the API treats them.
 func accessGrants(access []providerschema.Access) map[grant]struct{} {
 	grants := make(map[grant]struct{})
 	for _, entry := range access {
 		var keyspaces []grant
+		if entry.Resources != nil {
+			for _, c := range entry.Resources.Catalogs {
+				keyspaces = append(keyspaces, grant{catalog: c.ValueString()})
+			}
+			for _, c := range entry.Resources.Credentials {
+				keyspaces = append(keyspaces, grant{credential: c.ValueString()})
+			}
+		}
 		if entry.Resources == nil || len(entry.Resources.Buckets) == 0 {
-			keyspaces = []grant{{bucket: "*"}}
+			if len(keyspaces) == 0 {
+				keyspaces = []grant{{bucket: "*"}}
+			}
 		} else {
 			for _, bucket := range entry.Resources.Buckets {
 				b := bucket.Name.ValueString()
@@ -197,9 +223,9 @@ func mergeAccessEntry(apiEntry, stateEntry providerschema.Access) providerschema
 		// even when the user omitted resources. Keep nil to suppress the diff.
 		merged.Resources = nil
 	case stateEntry.Resources != nil && apiEntry.Resources != nil:
-		merged.Resources = &providerschema.Resources{
-			Buckets: reconcileBuckets(apiEntry.Resources.Buckets, stateEntry.Resources.Buckets),
-		}
+		resources := *apiEntry.Resources
+		resources.Buckets = reconcileBuckets(apiEntry.Resources.Buckets, stateEntry.Resources.Buckets)
+		merged.Resources = &resources
 	}
 
 	return merged
@@ -303,8 +329,15 @@ func mapAccessFromSlice(access []providerschema.Access) []providerschema.Access 
 		if acc.Resources == nil {
 			continue
 		}
-		if acc.Resources.Buckets != nil {
-			result[i].Resources = &providerschema.Resources{Buckets: copyBucketResources(acc.Resources.Buckets)}
+		res := acc.Resources
+		if res.Buckets != nil || res.Catalogs != nil || res.Credentials != nil {
+			result[i].Resources = &providerschema.Resources{
+				Catalogs:    slices.Clone(res.Catalogs),
+				Credentials: slices.Clone(res.Credentials),
+			}
+			if res.Buckets != nil {
+				result[i].Resources.Buckets = copyBucketResources(res.Buckets)
+			}
 		}
 	}
 	return result

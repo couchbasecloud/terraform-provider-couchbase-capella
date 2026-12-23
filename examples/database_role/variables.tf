@@ -28,13 +28,15 @@ variable "access" {
   type = list(object({
     privileges = set(string)
     resources = optional(object({
-      buckets = set(object({
+      buckets = optional(set(object({
         name = string
         scopes = optional(set(object({
           name        = string
           collections = optional(set(string))
         })))
-      }))
+      })))
+      catalogs    = optional(set(string))
+      credentials = optional(set(string))
     }))
   }))
 }

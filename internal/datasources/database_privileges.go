@@ -63,13 +63,9 @@ func (d *DatabasePrivileges) Read(ctx context.Context, req datasource.ReadReques
 
 	for _, priv := range privileges {
 		item := providerschema.DatabasePrivilegeItem{
-			Name:  types.StringValue(priv.Name),
-			Group: types.StringValue(priv.Group),
-		}
-		if priv.Resources != nil && priv.Resources.Buckets != nil {
-			item.Resources = &providerschema.Resources{
-				Buckets: providerschema.MapBucketsFromAPI(priv.Resources.Buckets),
-			}
+			Name:      types.StringValue(priv.Name),
+			Group:     types.StringValue(priv.Group),
+			Resources: providerschema.MapResourcesFromAPI(priv.Resources),
 		}
 		state.Data = append(state.Data, item)
 	}

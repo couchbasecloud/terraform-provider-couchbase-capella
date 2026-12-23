@@ -62,6 +62,14 @@ func DatabaseCredentialSchema() schema.Schema {
 		},
 	})
 
+	// Shared with the database role access model; the API rejects both for database credentials.
+	catalogsAttr := stringSetAttribute(optional)
+	catalogsAttr.MarkdownDescription = "Not supported for database credentials: grant external catalog access through a `couchbase-capella_database_role` instead."
+	capellaschema.AddAttr(resourcesAttrs, "catalogs", databaseCredentialBuilder, catalogsAttr)
+	credentialsAttr := stringSetAttribute(optional)
+	credentialsAttr.MarkdownDescription = "Not supported for database credentials: grant external credential access through a `couchbase-capella_database_role` instead."
+	capellaschema.AddAttr(resourcesAttrs, "credentials", databaseCredentialBuilder, credentialsAttr)
+
 	accessAttrs := make(map[string]schema.Attribute)
 	privilegesAttr := stringSetAttribute(required)
 	privilegesAttr.Validators = append(privilegesAttr.Validators, setvalidator.SizeAtLeast(1))
