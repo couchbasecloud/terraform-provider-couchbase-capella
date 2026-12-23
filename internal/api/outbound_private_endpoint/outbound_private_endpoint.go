@@ -1,6 +1,8 @@
 package outbound_private_endpoint
 
 import (
+	"time"
+
 	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/api"
 )
 
@@ -65,6 +67,7 @@ type GetOutboundPrivateEndpointResponse struct {
 	Status             string                 `json:"status"`
 	FailureReason      *string                `json:"failureReason,omitempty"`
 	ProviderStatus     *string                `json:"providerStatus,omitempty"`
+	StatusCheckedAt    *time.Time             `json:"statusCheckedAt,omitempty"`
 	Hostname           *string                `json:"hostname,omitempty"`
 	IsCustomHostname   bool                   `json:"isCustomHostname"`
 	IpAddresses        []string               `json:"ipAddresses"`

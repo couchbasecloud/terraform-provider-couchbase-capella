@@ -33,9 +33,10 @@ In this example, we are going to do the following.
 
 1. CREATE: Create an outbound private endpoint as stated in the `create_outbound_private_endpoint.tf` file.
 2. ACCEPT: Accept the connection on your service in your own cloud account, then refresh.
-3. IMPORT: Import an outbound private endpoint that exists in Capella but not in the terraform state file.
-4. UPDATE: Rename the endpoint. Changing any other field replaces it.
-5. DELETE: Delete the endpoint.
+3. READ: Read the endpoint's current status as stated in the `get_outbound_private_endpoint.tf` file.
+4. IMPORT: Import an outbound private endpoint that exists in Capella but not in the terraform state file.
+5. UPDATE: Rename the endpoint. Changing any other field replaces it.
+6. DELETE: Delete the endpoint.
 
 If you check the `terraform.template.tfvars` file - Make sure you copy the file to `terraform.tfvars` and update the values of the variables as per the correct organization access. Use the `service_name` form for your cluster's cloud, and leave `hostname` out to have one assigned.
 
@@ -276,6 +277,15 @@ state, without changing any real infrastructure.
 Note: You didn't use the -out option to save this plan, so Terraform can't
 guarantee to take exactly these actions if you run "terraform apply" now.
 ```
+
+## READ
+### Read the endpoint's current status
+
+The `couchbase-capella_outbound_private_endpoint` data source in `get_outbound_private_endpoint.tf` returns the resource's fields, plus `status_checked_at`: when Capella last read the status from the cloud. The sample output in the other steps leaves this data source out.
+
+Capella reads the status of a `linked` or `rejected` endpoint from the cloud before it answers, so `terraform plan` and `terraform apply` pick up a connection you have since accepted or removed. If the cloud can't be read within 30 seconds, you get the last saved status, and `status_checked_at` keeps its earlier time.
+
+If the endpoint was `linked` or `rejected` and is now gone from the cloud, `status` is `failed` and `failure_reason` is `endpointRemoved`. Capella doesn't create it again on its own. To replace it, run `terraform apply -replace=couchbase-capella_outbound_private_endpoint.new_outbound_private_endpoint`.
 
 ## IMPORT
 ### Remove the resource `new_outbound_private_endpoint` from the Terraform State file

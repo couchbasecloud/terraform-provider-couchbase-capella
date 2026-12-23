@@ -94,9 +94,9 @@ func (d *OutboundPrivateEndpoints) Read(ctx context.Context, req datasource.Read
 	}
 
 	// An empty list rather than null, so a cluster without endpoints reads as data = [].
-	config.Data = make([]providerschema.OutboundPrivateEndpoint, 0, len(list.Data))
+	config.Data = make([]providerschema.OutboundPrivateEndpointData, 0, len(list.Data))
 	for i := range list.Data {
-		endpoint, err := providerschema.NewOutboundPrivateEndpoint(ctx, &list.Data[i], organizationId, projectId, clusterId)
+		endpoint, err := providerschema.NewOutboundPrivateEndpointData(ctx, &list.Data[i], organizationId, projectId, clusterId)
 		if err != nil {
 			resp.Diagnostics.AddError(
 				"Error Reading Outbound Private Endpoints",
