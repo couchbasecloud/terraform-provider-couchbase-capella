@@ -74,6 +74,9 @@ type fakeOutboundPrivateEndpoints struct {
 	// busy answers this many requests with 409 16017 before handling one.
 	busy int
 
+	// hostnameOnRename leaves a new endpoint without a hostname until it is renamed.
+	hostnameOnRename bool
+
 	creates, renames, deletes int
 	lastCreate                outboundpe.CreateOutboundPrivateEndpointRequest
 }
@@ -158,6 +161,9 @@ func (f *fakeOutboundPrivateEndpoints) create(w http.ResponseWriter, r *http.Req
 		Audit: api.CouchbaseAuditData{CreatedAt: now, CreatedBy: "apikey", ModifiedAt: now, ModifiedBy: "apikey", Version: 1},
 	}
 	f.pending[id] = 1
+	if f.hostnameOnRename {
+		f.endpoints[id].Hostname = nil
+	}
 
 	w.WriteHeader(http.StatusAccepted)
 	_ = json.NewEncoder(w).Encode(outboundpe.CreateOutboundPrivateEndpointResponse{Id: id})
@@ -203,6 +209,9 @@ func (f *fakeOutboundPrivateEndpoints) rename(w http.ResponseWriter, r *http.Req
 	f.renames++
 	endpoint.Name = req.Name
 	endpoint.Audit.Version++
+	if f.hostnameOnRename {
+		endpoint.Hostname = strPtr(id[:8] + ".assigned.example.com")
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -459,6 +468,47 @@ resource "couchbase-capella_outbound_private_endpoint" "test" {
 	})
 
 	assert.Equal(t, 0, fake.renames)
+}
+
+// TestOutboundPrivateEndpointHostnameAssignedAfterPlan has the cloud name the endpoint between the
+// plan of a rename and its apply, so the plan must not promise that hostname stays null.
+func TestOutboundPrivateEndpointHostnameAssignedAfterPlan(t *testing.T) {
+	fastOutboundPrivateEndpointPolling(t)
+	fake := newFakeOutboundPrivateEndpoints()
+	fake.hostnameOnRename = true
+
+	tfresource.UnitTest(t, tfresource.TestCase{
+		ProtoV6ProviderFactories: outboundPrivateEndpointFactories(t, fake),
+		Steps: []tfresource.TestStep{
+			{
+				Config: outboundPrivateEndpointConfig("cng-prod", opeServiceA, ""),
+				Check:  tfresource.TestCheckNoResourceAttr(opeResource, "hostname"),
+			},
+			{
+				// A missing hostname is not a change on its own.
+				Config: outboundPrivateEndpointConfig("cng-prod", opeServiceA, ""),
+				ConfigPlanChecks: tfresource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+			},
+			{
+				Config: outboundPrivateEndpointConfig("cng-prod-east", opeServiceA, ""),
+				ConfigPlanChecks: tfresource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(opeResource, plancheck.ResourceActionUpdate),
+						plancheck.ExpectUnknownValue(opeResource, tfjsonpath.New("hostname")),
+					},
+				},
+				Check: tfresource.ComposeAggregateTestCheckFunc(
+					tfresource.TestCheckResourceAttr(opeResource, "name", "cng-prod-east"),
+					tfresource.TestCheckResourceAttr(opeResource, "hostname", "3f2e1d0c.assigned.example.com"),
+				),
+			},
+		},
+	})
+
+	assert.Equal(t, 1, fake.creates)
+	assert.Equal(t, 1, fake.renames)
 }
 
 func TestOutboundPrivateEndpointFailedCreateStaysInState(t *testing.T) {
