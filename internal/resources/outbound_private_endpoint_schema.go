@@ -136,5 +136,10 @@ func (outboundPrivateEndpointHostnameModifier) PlanModifyString(ctx context.Cont
 		return
 	}
 
+	// An AWS endpoint has no hostname until AWS names it, which can happen between plan and apply.
+	if req.StateValue.IsNull() {
+		return
+	}
+
 	resp.PlanValue = req.StateValue
 }
