@@ -146,7 +146,9 @@ func (o *OutboundPrivateEndpoint) Create(ctx context.Context, req resource.Creat
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"Error waiting for outbound private endpoint",
-			fmt.Sprintf("The outbound private endpoint %s was created but did not leave pending: %s", created.Id, api.ParseError(err)),
+			fmt.Sprintf("The outbound private endpoint %s was created, but the wait for it to leave pending failed: %s\n\n"+
+				"It is kept in state as tainted, so the next apply replaces it. If it is healthy in Capella, "+
+				"run `terraform untaint` on this resource to keep it.", created.Id, api.ParseError(err)),
 		)
 		return
 	}
@@ -325,8 +327,9 @@ func (o *OutboundPrivateEndpoint) Delete(ctx context.Context, req resource.Delet
 	}
 }
 
-// waitForStatus reads the endpoint until done accepts it. A read that fails for any reason other
-// than the endpoint being gone is retried on the next tick.
+// waitForStatus reads the endpoint until done accepts it. A 4xx ends the wait, since polling can't
+// fix a revoked API key or a deleted endpoint. Any other failed read is retried on the next tick,
+// and a timeout includes the last one.
 func (o *OutboundPrivateEndpoint) waitForStatus(
 	ctx context.Context, organizationId, projectId, clusterId, endpointId string,
 	done func(*outboundpe.GetOutboundPrivateEndpointResponse) bool,
@@ -337,22 +340,31 @@ func (o *OutboundPrivateEndpoint) waitForStatus(
 	ticker := time.NewTicker(outboundPrivateEndpointPollInterval)
 	defer ticker.Stop()
 
+	var lastErr error
 	for {
 		endpoint, err := o.getOutboundPrivateEndpoint(ctx, organizationId, projectId, clusterId, endpointId)
 		switch {
 		case err == nil && done(endpoint):
 			return endpoint, nil
 		case err == nil:
+			lastErr = nil
 			tflog.Info(ctx, "waiting for the outbound private endpoint", map[string]any{"status": endpoint.Status})
+		case isClientError(err):
+			return nil, err
 		default:
-			if notFound, _ := api.CheckResourceNotFoundError(err); notFound {
-				return nil, err
+			// A read cut off by the timeout says nothing new, so keep the error before it.
+			if ctx.Err() == nil {
+				lastErr = err
 			}
 			tflog.Info(ctx, "retrying after an error reading the outbound private endpoint", map[string]any{"error": err.Error()})
 		}
 
 		select {
 		case <-ctx.Done():
+			// lastErr goes in as text: wrapped, ParseError would print only it and drop the timeout.
+			if lastErr != nil {
+				return nil, fmt.Errorf("timed out waiting for the outbound private endpoint: %w, last error: %s", ctx.Err(), api.ParseError(lastErr))
+			}
 			return nil, fmt.Errorf("timed out waiting for the outbound private endpoint: %w", ctx.Err())
 		case <-ticker.C:
 		}

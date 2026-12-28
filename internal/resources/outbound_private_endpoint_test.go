@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -73,6 +74,9 @@ type fakeOutboundPrivateEndpoints struct {
 
 	// busy answers this many requests with 409 16017 before handling one.
 	busy int
+
+	// refuseReads answers every read with 401, as a revoked API key does.
+	refuseReads bool
 
 	creates, renames, deletes int
 	lastCreate                outboundpe.CreateOutboundPrivateEndpointRequest
@@ -164,6 +168,11 @@ func (f *fakeOutboundPrivateEndpoints) create(w http.ResponseWriter, r *http.Req
 }
 
 func (f *fakeOutboundPrivateEndpoints) get(w http.ResponseWriter, id string) {
+	if f.refuseReads {
+		writeAPIError(w, http.StatusUnauthorized, 1001, "the key was revoked")
+		return
+	}
+
 	endpoint, ok := f.endpoints[id]
 	if !ok {
 		writeAPIError(w, http.StatusNotFound, 16004, "not found")
@@ -222,6 +231,12 @@ func (f *fakeOutboundPrivateEndpoints) removeAll() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	clear(f.endpoints)
+}
+
+func (f *fakeOutboundPrivateEndpoints) allowReads() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.refuseReads = false
 }
 
 func (f *fakeOutboundPrivateEndpoints) count() int {
@@ -609,6 +624,88 @@ func TestOutboundPrivateEndpointWaitUntilDeleted(t *testing.T) {
 			assert.Equal(t, len(tt.bodies), calls)
 		})
 	}
+}
+
+func TestOutboundPrivateEndpointWaitForStatusErrors(t *testing.T) {
+	const (
+		pending  = `{"id":"e","status":"pending"}`
+		timedOut = "timed out waiting for the outbound private endpoint: context deadline exceeded"
+	)
+
+	tests := []struct {
+		name     string
+		statuses []int  // HTTP status per read, the last one repeats; 200 answers pending
+		wantCode int    // the API error that ends the wait
+		wantErr  string // the timeout error, when no API error ends the wait
+	}{
+		{name: "401 ends the wait", statuses: []int{http.StatusOK, http.StatusUnauthorized}, wantCode: http.StatusUnauthorized},
+		{name: "403 ends the wait", statuses: []int{http.StatusOK, http.StatusForbidden}, wantCode: http.StatusForbidden},
+		{name: "404 ends the wait", statuses: []int{http.StatusOK, http.StatusNotFound}, wantCode: http.StatusNotFound},
+		{name: "500 is retried and named by the timeout", statuses: []int{http.StatusInternalServerError}, wantErr: timedOut + `, last error: {"hint":"","message":"refused by the API","code":500,"httpStatusCode":500}`},
+		{name: "500 then pending is not named by the timeout", statuses: []int{http.StatusInternalServerError, http.StatusOK}, wantErr: timedOut},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fastOutboundPrivateEndpointPolling(t)
+			if tt.wantCode == 0 {
+				outboundPrivateEndpointTimeout = 200 * time.Millisecond
+			}
+
+			var calls atomic.Int64
+			handler := func(w http.ResponseWriter, _ *http.Request) {
+				status := tt.statuses[min(int(calls.Add(1)), len(tt.statuses))-1]
+				if status != http.StatusOK {
+					writeAPIError(w, status, status, "refused by the API")
+					return
+				}
+				w.WriteHeader(status)
+				_, _ = w.Write([]byte(pending))
+			}
+			r := &OutboundPrivateEndpoint{Data: newTestProviderData(t, handler)}
+
+			_, err := r.waitForStatus(t.Context(), opeOrgID, opeProjectID, opeClusterID, "e",
+				func(*outboundpe.GetOutboundPrivateEndpointResponse) bool { return false })
+
+			if tt.wantCode != 0 {
+				var apiErr *api.Error
+				require.ErrorAs(t, err, &apiErr)
+				assert.Equal(t, tt.wantCode, apiErr.HttpStatusCode)
+				assert.Equal(t, int64(len(tt.statuses)), calls.Load())
+				return
+			}
+
+			require.EqualError(t, err, tt.wantErr)
+			assert.Greater(t, calls.Load(), int64(len(tt.statuses)))
+		})
+	}
+}
+
+// TestOutboundPrivateEndpointCreateStopsOnRevokedKey revokes the key during the create, which must
+// fail the apply with the API's error and say how to keep the endpoint.
+func TestOutboundPrivateEndpointCreateStopsOnRevokedKey(t *testing.T) {
+	fastOutboundPrivateEndpointPolling(t)
+	fake := newFakeOutboundPrivateEndpoints()
+	fake.refuseReads = true
+
+	tfresource.UnitTest(t, tfresource.TestCase{
+		ProtoV6ProviderFactories: outboundPrivateEndpointFactories(t, fake),
+		Steps: []tfresource.TestStep{
+			{
+				Config:      outboundPrivateEndpointConfig("cng-prod", opeServiceA, ""),
+				ExpectError: regexp.MustCompile(`(?s)the key was revoked.*terraform\s+untaint`),
+			},
+			{
+				// The endpoint was kept in state and tainted, so the next apply replaces it.
+				PreConfig: fake.allowReads,
+				Config:    outboundPrivateEndpointConfig("cng-prod", opeServiceA, ""),
+				ConfigPlanChecks: tfresource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(opeResource, plancheck.ResourceActionDestroyBeforeCreate),
+					},
+				},
+			},
+		},
+	})
 }
 
 func TestNewOutboundPrivateEndpointState(t *testing.T) {
