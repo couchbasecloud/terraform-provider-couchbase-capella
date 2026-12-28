@@ -12,6 +12,10 @@ import (
 	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/errors"
 )
 
+// OutboundPrivateEndpointAWSDescription is the fallback description of provider_config.aws, which
+// has none in the OpenAPI spec. The leading "\n - " matches the format buildEnhancedDescription emits.
+const OutboundPrivateEndpointAWSDescription = "\n - The endpoint's AWS details."
+
 // OutboundPrivateEndpoint is the Terraform state of an outbound private endpoint: an endpoint
 // in the cluster's network that connects to a private link service the customer owns.
 type OutboundPrivateEndpoint struct {

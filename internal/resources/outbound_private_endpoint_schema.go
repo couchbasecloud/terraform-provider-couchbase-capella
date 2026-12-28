@@ -29,6 +29,7 @@ func OutboundPrivateEndpointSchema() schema.Schema {
 	capellaschema.AddAttr(attrs, "name", outboundPrivateEndpointBuilder, stringAttribute([]string{required}, validator.String(stringvalidator.LengthBetween(2, 128))))
 	capellaschema.AddAttr(attrs, "endpoint_type", outboundPrivateEndpointBuilder, stringDefaultAttributeReplaceOnChange("interface", optional, computed))
 	capellaschema.AddAttr(attrs, "service_name", outboundPrivateEndpointBuilder, stringAttribute([]string{required, requiresReplace}, validator.String(stringvalidator.LengthBetween(1, 512))))
+	// The create request's description, since the response's doesn't say that hostname can be set.
 	capellaschema.AddAttr(attrs, "hostname", outboundPrivateEndpointBuilder, &schema.StringAttribute{
 		Optional: true,
 		Computed: true,
@@ -38,7 +39,7 @@ func OutboundPrivateEndpointSchema() schema.Schema {
 		PlanModifiers: []planmodifier.String{
 			outboundPrivateEndpointHostnameModifier{},
 		},
-	})
+	}, "CreateOutboundPrivateEndpointRequest")
 
 	cloudProviderAttrs := make(map[string]schema.Attribute)
 	capellaschema.AddAttr(cloudProviderAttrs, "type", outboundPrivateEndpointBuilder, stringAttribute([]string{computed}), "OutboundPrivateEndpointCloudProvider")
@@ -73,10 +74,12 @@ func OutboundPrivateEndpointSchema() schema.Schema {
 	capellaschema.AddAttr(awsAttrs, "availability_zones", outboundPrivateEndpointBuilder, stringListAttribute(computed), "AWSOutboundPrivateEndpoint")
 
 	providerConfigAttrs := make(map[string]schema.Attribute)
-	capellaschema.AddAttr(providerConfigAttrs, "aws", outboundPrivateEndpointBuilder, &schema.SingleNestedAttribute{
+	aws := &schema.SingleNestedAttribute{
 		Computed:   true,
 		Attributes: awsAttrs,
-	})
+	}
+	aws.MarkdownDescription = capellaschema.OutboundPrivateEndpointAWSDescription
+	capellaschema.AddAttr(providerConfigAttrs, "aws", outboundPrivateEndpointBuilder, aws)
 	capellaschema.AddAttr(attrs, "provider_config", outboundPrivateEndpointBuilder, &schema.SingleNestedAttribute{
 		Computed:   true,
 		Attributes: providerConfigAttrs,

@@ -80,7 +80,7 @@ Read-Only:
 
 Read-Only:
 
-- `aws` (Attributes) (see [below for nested schema](#nestedatt--provider_config--aws))
+- `aws` (Attributes) - The endpoint's AWS details. (see [below for nested schema](#nestedatt--provider_config--aws))
 
 <a id="nestedatt--provider_config--aws"></a>
 ### Nested Schema for `provider_config.aws`

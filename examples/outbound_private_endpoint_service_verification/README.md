@@ -2,7 +2,25 @@
 
 This example shows how to check a private link service before creating an outbound private endpoint to it. Capella checks the service from the cluster's cloud account and region: the service name's format and region, whether Capella can see the service, its zones, whether the cluster already has an endpoint to it, and on AWS its private DNS name. Nothing is created.
 
-A failed check doesn't fail the read. It shows in `checks` with `ready` set to false, so a configuration can gate the endpoint on `ready`. `provider_config` is only set once the service is found, and only AWS reports fields today.
+A failed check doesn't fail the read. It shows in `checks` with `ready` set to false. `provider_config` is only set once the service is found, and only AWS reports fields today.
+
+Don't use `ready` in the `count`, `for_each` or `precondition` of the endpoint it checks. Once that endpoint exists, `notAlreadyConnected` fails and `ready` turns false, so the next plan destroys the endpoint or fails. To stop a create when the service isn't ready, use a `precondition` that skips that check:
+
+```terraform
+resource "couchbase-capella_outbound_private_endpoint" "new_outbound_private_endpoint" {
+  # ...
+
+  lifecycle {
+    precondition {
+      condition = alltrue([
+        for check in data.couchbase-capella_outbound_private_endpoint_service_verification.service_check.checks :
+        check.result != "failed" if check.name != "notAlreadyConnected"
+      ])
+      error_message = "The private link service isn't ready for an outbound private endpoint."
+    }
+  }
+}
+```
 
 To run, configure your Couchbase Capella provider as described in README in the root of this project.
 
