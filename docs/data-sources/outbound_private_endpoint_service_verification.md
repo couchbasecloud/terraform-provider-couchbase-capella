@@ -3,12 +3,12 @@
 page_title: "couchbase-capella_outbound_private_endpoint_service_verification Data Source - terraform-provider-couchbase-capella"
 subcategory: ""
 description: |-
-  Checks a customer's private link service from the cluster's cloud account and region before an outbound private endpoint is created to it. Nothing is created. A failed check is reported in checks with ready false rather than as an error, so a configuration can gate on ready. provider_config is set only once the service is found, and only for the cluster's cloud. GCP and Azure have no fields yet.
+  Checks a customer's private link service from the cluster's cloud account and region before an outbound private endpoint is created to it. Nothing is created. A failed check is reported in checks with ready false rather than as an error. Don't use ready in the count, for_each or precondition of the endpoint it checks: once that endpoint exists, notAlreadyConnected fails and ready turns false, so the next plan destroys the endpoint or fails. provider_config is set only once the service is found, and only for the cluster's cloud. GCP and Azure have no fields yet.
 ---
 
 # couchbase-capella_outbound_private_endpoint_service_verification (Data Source)
 
-Checks a customer's private link service from the cluster's cloud account and region before an outbound private endpoint is created to it. Nothing is created. A failed check is reported in `checks` with `ready` false rather than as an error, so a configuration can gate on `ready`. `provider_config` is set only once the service is found, and only for the cluster's cloud. GCP and Azure have no fields yet.
+Checks a customer's private link service from the cluster's cloud account and region before an outbound private endpoint is created to it. Nothing is created. A failed check is reported in `checks` with `ready` false rather than as an error. Don't use `ready` in the `count`, `for_each` or `precondition` of the endpoint it checks: once that endpoint exists, `notAlreadyConnected` fails and `ready` turns false, so the next plan destroys the endpoint or fails. `provider_config` is set only once the service is found, and only for the cluster's cloud. GCP and Azure have no fields yet.
 
 ## Example Usage
 
@@ -62,7 +62,7 @@ Read-Only:
 
 Read-Only:
 
-- `aws` (Attributes) (see [below for nested schema](#nestedatt--provider_config--aws))
+- `aws` (Attributes) - What AWS reports about the service. (see [below for nested schema](#nestedatt--provider_config--aws))
 
 <a id="nestedatt--provider_config--aws"></a>
 ### Nested Schema for `provider_config.aws`

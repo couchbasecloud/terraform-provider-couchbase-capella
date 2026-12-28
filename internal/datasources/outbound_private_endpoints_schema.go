@@ -57,10 +57,12 @@ func OutboundPrivateEndpointsSchema() schema.Schema {
 	capellaschema.AddAttr(awsAttrs, "availability_zones", outboundPrivateEndpointsBuilder, computedStringList(), "AWSOutboundPrivateEndpoint")
 
 	providerConfigAttrs := make(map[string]schema.Attribute)
-	capellaschema.AddAttr(providerConfigAttrs, "aws", outboundPrivateEndpointsBuilder, &schema.SingleNestedAttribute{
+	aws := &schema.SingleNestedAttribute{
 		Computed:   true,
 		Attributes: awsAttrs,
-	})
+	}
+	aws.MarkdownDescription = capellaschema.OutboundPrivateEndpointAWSDescription
+	capellaschema.AddAttr(providerConfigAttrs, "aws", outboundPrivateEndpointsBuilder, aws)
 	capellaschema.AddAttr(dataAttrs, "provider_config", outboundPrivateEndpointsBuilder, &schema.SingleNestedAttribute{
 		Computed:   true,
 		Attributes: providerConfigAttrs,
