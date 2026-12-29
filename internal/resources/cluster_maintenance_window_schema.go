@@ -9,7 +9,7 @@ import (
 	capellaschema "github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/schema"
 )
 
-var clusterMaintenanceWindowBuilder = capellaschema.NewSchemaBuilder("clusterMaintenanceWindow")
+var clusterMaintenanceWindowBuilder = capellaschema.NewSchemaBuilder("clusterMaintenanceWindow", "MaintenanceWindow")
 
 // ClusterMaintenanceWindowSchema returns the schema for the ClusterMaintenanceWindow resource.
 func ClusterMaintenanceWindowSchema() schema.Schema {
