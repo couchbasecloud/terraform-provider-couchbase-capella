@@ -13,8 +13,8 @@ import (
 	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/errors"
 )
 
-// Fallback descriptions for the cluster self-service upgrade fields, used only until the published
-// OpenAPI spec carries them.
+// Descriptions of the cluster self-service upgrade fields. The resource's are used instead of the
+// OpenAPI spec's; ClusterAvailableVersionIdDescription only until the published spec carries one.
 const (
 	ClusterSelfServiceUpgradeIdDescription        = "\n - The ID of the self-service upgrade. It is the same value as the `id` of the matching cluster maintenance."
 	ClusterSelfServiceUpgradeVersionIdDescription = "\n - The Couchbase Server version to upgrade to, as listed by the `couchbase-capella_cluster_self_service_upgrade_available_versions` data source. It can be changed while the upgrade is `pending` or `queued`."

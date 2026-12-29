@@ -9,7 +9,10 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework-timetypes/timetypes"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/stretchr/testify/assert"
@@ -320,6 +323,14 @@ func TestClusterSelfServiceUpgradeUpdateSendsOnlyChangedFields(t *testing.T) {
 			expectNoPut:  true,
 			expectedCall: []string{http.MethodGet},
 		},
+		{
+			// Capella refuses to update a finished upgrade.
+			name:         "same queue_at instant in another offset sends nothing for a finished upgrade",
+			plan:         testClusterUpgradePlan("8.0.3", "2026-12-13T08:00:00+05:30"),
+			readBack:     testClusterUpgradeBody("completed"),
+			expectNoPut:  true,
+			expectedCall: []string{http.MethodGet},
+		},
 	}
 
 	for _, tt := range tests {
@@ -351,6 +362,73 @@ func TestClusterSelfServiceUpgradeUpdateSendsOnlyChangedFields(t *testing.T) {
 			assert.JSONEq(t, tt.expectedPut, fake.bodiesOf(http.MethodPut)[0])
 		})
 	}
+}
+
+func TestClusterSelfServiceUpgradeQueueAtReplace(t *testing.T) {
+	ctx := context.Background()
+	s := ClusterSelfServiceUpgradeSchema()
+	attribute, ok := s.Attributes["queue_at"].(*schema.StringAttribute)
+	require.True(t, ok)
+
+	const stored, sameInstant, moved = "2026-12-13T02:30:00Z", "2026-12-13T08:00:00+05:30", "2026-12-14T02:30:00Z"
+	tests := []struct {
+		name         string
+		currentState string
+		configured   string
+		wantReplace  bool
+	}{
+		{name: "pending moves in place", currentState: "pending", configured: moved},
+		{name: "queued moves in place", currentState: "queued", configured: moved},
+		{name: "completed is replaced when moved", currentState: "completed", configured: moved, wantReplace: true},
+		{name: "failed is replaced when moved", currentState: "failed", configured: moved, wantReplace: true},
+		{name: "cancelled is replaced when moved", currentState: "cancelled", configured: moved, wantReplace: true},
+		{name: "completed keeps the same instant", currentState: "completed", configured: sameInstant},
+		{name: "failed keeps the same instant", currentState: "failed", configured: sameInstant},
+		{name: "cancelled keeps the same instant", currentState: "cancelled", configured: sameInstant},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			prior := testClusterUpgradeState()
+			prior.QueueAt = timetypes.NewRFC3339ValueMust(stored)
+			prior.CurrentState = types.StringValue(tt.currentState)
+			state := clusterUpgradeStateOf(t, prior)
+			planned := prior
+			planned.QueueAt = timetypes.NewRFC3339ValueMust(tt.configured)
+			plan := tfsdk.Plan{Schema: s}
+			require.False(t, plan.Set(ctx, planned).HasError())
+
+			req := planmodifier.StringRequest{
+				Path:        path.Root("queue_at"),
+				State:       state,
+				StateValue:  types.StringValue(stored),
+				Plan:        plan,
+				PlanValue:   types.StringValue(tt.configured),
+				ConfigValue: types.StringValue(tt.configured),
+			}
+			var gotReplace bool
+			for _, modifier := range attribute.PlanModifiers {
+				resp := planmodifier.StringResponse{PlanValue: req.PlanValue}
+				modifier.PlanModifyString(ctx, req, &resp)
+				require.False(t, resp.Diagnostics.HasError(), resp.Diagnostics)
+				req.PlanValue = resp.PlanValue
+				gotReplace = gotReplace || resp.RequiresReplace
+			}
+
+			assert.Equal(t, tt.wantReplace, gotReplace)
+			assert.Equal(t, tt.configured, req.PlanValue.ValueString())
+		})
+	}
+}
+
+// The spec describes a maintenance record, not the upgrade to request, so its text must not win. This
+// only guards against the spec when OPENAPI_SPEC_URL is set to one that has the Maintenance schema.
+func TestClusterSelfServiceUpgradeDescriptions(t *testing.T) {
+	attributes := ClusterSelfServiceUpgradeSchema().Attributes
+
+	assert.Equal(t, providerschema.ClusterSelfServiceUpgradeIdDescription, attributes["id"].GetMarkdownDescription())
+	assert.Equal(t, providerschema.ClusterSelfServiceUpgradeVersionIdDescription, attributes["version_id"].GetMarkdownDescription())
+	assert.Equal(t, providerschema.ClusterSelfServiceUpgradeQueueAtDescription, attributes["queue_at"].GetMarkdownDescription())
 }
 
 func TestClusterSelfServiceUpgradeDelete(t *testing.T) {

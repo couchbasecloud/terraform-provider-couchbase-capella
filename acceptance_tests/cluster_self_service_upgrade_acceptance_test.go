@@ -34,7 +34,9 @@ func TestAccClusterSelfServiceUpgradeResource(t *testing.T) {
 	// The API accepts a queue time at most 7 days ahead.
 	now := time.Now().UTC().Truncate(time.Minute)
 	queueAt := now.Add(5 * 24 * time.Hour).Format(time.RFC3339)
-	laterQueueAt := now.Add(6 * 24 * time.Hour).Format(time.RFC3339)
+	later := now.Add(6 * 24 * time.Hour)
+	laterQueueAt := later.Format(time.RFC3339)
+	laterQueueAtWithOffset := later.In(time.FixedZone("+05:30", 5*60*60+30*60)).Format(time.RFC3339)
 
 	var upgradeId string
 	resource.Test(t, resource.TestCase{
@@ -84,13 +86,33 @@ func TestAccClusterSelfServiceUpgradeResource(t *testing.T) {
 					resource.TestCheckTypeSetElemAttrPair(dataSourceReference, "data.*.id", resourceReference, "id"),
 				),
 			},
-			// Capella refuses to update a cancelled upgrade, so the change must replace the resource
+			// The same instant in another offset must not replace a cancelled upgrade, as that would
+			// schedule a new one
 			{
 				PreConfig: func() {
 					if err := cancelClusterSelfServiceUpgrade(context.Background(), upgradeId); err != nil {
 						t.Fatalf("could not cancel self-service upgrade %s outside Terraform: %v", upgradeId, err)
 					}
 				},
+				Config: globalProviderBlock + testAccClusterSelfServiceUpgradeResourceConfig(resourceName, versionId, laterQueueAtWithOffset),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(resourceReference, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceReference, "current_state", "cancelled"),
+					resource.TestCheckResourceAttr(resourceReference, "queue_at", laterQueueAtWithOffset),
+					resource.TestCheckResourceAttrWith(resourceReference, "id", func(id string) error {
+						if id != upgradeId {
+							return fmt.Errorf("id changed from %s to %s, expected no new upgrade", upgradeId, id)
+						}
+						return nil
+					}),
+				),
+			},
+			// Capella refuses to update a cancelled upgrade, so moving it must replace the resource
+			{
 				Config: globalProviderBlock + testAccClusterSelfServiceUpgradeResourceConfig(resourceName, versionId, queueAt),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{

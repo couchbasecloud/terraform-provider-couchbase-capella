@@ -1,7 +1,14 @@
 package resources
 
 import (
+	"context"
+	"time"
+
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	capellaschema "github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/schema"
 )
@@ -16,24 +23,26 @@ func ClusterSelfServiceUpgradeSchema() schema.Schema {
 	capellaschema.AddAttr(attrs, "project_id", clusterSelfServiceUpgradeBuilder, requiredUUIDStringAttribute())
 	capellaschema.AddAttr(attrs, "cluster_id", clusterSelfServiceUpgradeBuilder, requiredUUIDStringAttribute())
 
-	// The published OpenAPI spec does not carry the self-service upgrade schemas yet, so the attributes
-	// below supply a fallback description; AddAttr prefers the spec as soon as it has one.
+	// The spec's Maintenance schema describes a maintenance record rather than the upgrade to request,
+	// and AddAttr overwrites the description with the spec's, so these three are set after it.
 	id := stringAttribute([]string{computed, useStateForUnknown})
-	id.MarkdownDescription = capellaschema.ClusterSelfServiceUpgradeIdDescription
 	capellaschema.AddAttr(attrs, "id", clusterSelfServiceUpgradeBuilder, id)
+	id.MarkdownDescription = capellaschema.ClusterSelfServiceUpgradeIdDescription
 
 	// PUT changes the version and queue time of a pending or queued upgrade in place. Once the upgrade
 	// has finished the API refuses the PUT, so a change to either replaces the resource instead.
 	versionId := requiredStringAttributeNoReplace()
 	versionId.PlanModifiers = append(versionId.PlanModifiers, requiresReplaceOnceFinished())
-	versionId.MarkdownDescription = capellaschema.ClusterSelfServiceUpgradeVersionIdDescription
 	capellaschema.AddAttr(attrs, "version_id", clusterSelfServiceUpgradeBuilder, versionId)
+	versionId.MarkdownDescription = capellaschema.ClusterSelfServiceUpgradeVersionIdDescription
 
 	queueAt := rfc3339Attribute(optional, computed, useStateForUnknown)
-	queueAt.PlanModifiers = append(queueAt.PlanModifiers, requiresReplaceOnceFinished())
-	queueAt.MarkdownDescription = capellaschema.ClusterSelfServiceUpgradeQueueAtDescription
+	queueAt.PlanModifiers = append(queueAt.PlanModifiers, requiresReplaceWhenMovedOnceFinished())
 	capellaschema.AddAttr(attrs, "queue_at", clusterSelfServiceUpgradeBuilder, queueAt)
+	queueAt.MarkdownDescription = capellaschema.ClusterSelfServiceUpgradeQueueAtDescription
 
+	// The published OpenAPI spec does not carry the maintenance schemas yet, so the attributes below
+	// supply a fallback description; AddAttr prefers the spec as soon as it has one.
 	currentState := stringAttribute([]string{computed})
 	currentState.MarkdownDescription = capellaschema.ClusterMaintenanceCurrentStateDescription
 	capellaschema.AddAttr(attrs, "current_state", clusterSelfServiceUpgradeBuilder, currentState)
@@ -53,4 +62,34 @@ func ClusterSelfServiceUpgradeSchema() schema.Schema {
 			"The upgrade is read through the cluster maintenance endpoints, which need the Organization Owner or Project Owner role.",
 		Attributes: attrs,
 	}
+}
+
+// requiresReplaceWhenMovedOnceFinished is requiresReplaceOnceFinished for a time. Writing the same
+// instant in another format is not a change, so it must not replace a finished upgrade: the
+// replacement would start a new one.
+func requiresReplaceWhenMovedOnceFinished() planmodifier.String {
+	const description = "Replaces the resource when the time moves after the upgrade has completed, failed or been cancelled."
+
+	return stringplanmodifier.RequiresReplaceIf(
+		func(ctx context.Context, req planmodifier.StringRequest, resp *stringplanmodifier.RequiresReplaceIfFuncResponse) {
+			if isSameRFC3339Instant(req.StateValue, req.PlanValue) {
+				return
+			}
+			var currentState types.String
+			resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("current_state"), &currentState)...)
+			if resp.Diagnostics.HasError() {
+				return
+			}
+			resp.RequiresReplace = isTerminalSelfServiceUpgradeState(currentState.ValueString())
+		},
+		description,
+		description,
+	)
+}
+
+// isSameRFC3339Instant reports whether both values are valid RFC3339 times of the same instant.
+func isSameRFC3339Instant(a, b types.String) bool {
+	timeA, errA := time.Parse(time.RFC3339, a.ValueString())
+	timeB, errB := time.Parse(time.RFC3339, b.ValueString())
+	return errA == nil && errB == nil && timeA.Equal(timeB)
 }
