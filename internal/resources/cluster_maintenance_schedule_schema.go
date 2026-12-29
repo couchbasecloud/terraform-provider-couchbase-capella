@@ -17,16 +17,18 @@ func ClusterMaintenanceScheduleSchema() schema.Schema {
 	capellaschema.AddAttr(attrs, "project_id", clusterMaintenanceScheduleBuilder, requiredUUIDStringAttribute())
 	capellaschema.AddAttr(attrs, "cluster_id", clusterMaintenanceScheduleBuilder, requiredUUIDStringAttribute())
 
-	// The published OpenAPI spec does not carry the maintenance schemas yet, so the attributes below
-	// supply a fallback description; AddAttr prefers the spec as soon as it has one.
-	maintenanceId := requiredNonEmptyStringAttribute()
-	maintenanceId.MarkdownDescription = capellaschema.ClusterMaintenanceScheduleIdDescription
+	// AddAttr overwrites the description with the spec's, which is wrong for these two inputs, so
+	// theirs is set after it.
+	maintenanceId := requiredUUIDStringAttribute()
 	capellaschema.AddAttr(attrs, "maintenance_id", clusterMaintenanceScheduleBuilder, maintenanceId)
+	maintenanceId.MarkdownDescription = capellaschema.ClusterMaintenanceScheduleIdDescription
 
 	queueAt := rfc3339Attribute(required)
-	queueAt.MarkdownDescription = capellaschema.ClusterMaintenanceScheduleQueueAtDescription
 	capellaschema.AddAttr(attrs, "queue_at", clusterMaintenanceScheduleBuilder, queueAt)
+	queueAt.MarkdownDescription = capellaschema.ClusterMaintenanceScheduleQueueAtDescription
 
+	// The published OpenAPI spec does not carry the maintenance schemas yet, so the attributes below
+	// supply a fallback description; AddAttr prefers the spec as soon as it has one.
 	versionId := stringAttribute([]string{computed})
 	versionId.MarkdownDescription = capellaschema.ClusterMaintenanceVersionIdDescription
 	capellaschema.AddAttr(attrs, "version_id", clusterMaintenanceScheduleBuilder, versionId)
@@ -36,7 +38,7 @@ func ClusterMaintenanceScheduleSchema() schema.Schema {
 	return schema.Schema{
 		MarkdownDescription: "Manages the queue time of an existing cluster maintenance. " +
 			"This resource does not create a maintenance: it adopts one listed by the `couchbase-capella_cluster_maintenances` data source " +
-			"and reschedules it to `queue_at`. Only `pending` or `queued` maintenance can be rescheduled, to a time that is not in the past and is within `window`.\n\n" +
+			"and reschedules it to `queue_at`. Only `pending` or `queued` maintenance can be rescheduled, to a time that is not in the past or after `window.end_date`.\n\n" +
 			"Destroying this resource only removes it from the Terraform state; the maintenance keeps its last queue time.",
 		Attributes: attrs,
 	}

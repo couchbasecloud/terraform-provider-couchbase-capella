@@ -10,11 +10,11 @@ import (
 	"github.com/couchbasecloud/terraform-provider-couchbase-capella/internal/errors"
 )
 
-// Fallback descriptions for the cluster maintenance schedule inputs, used only until the published
-// OpenAPI spec carries them.
+// Descriptions of the cluster maintenance schedule inputs. The OpenAPI spec describes maintenanceId
+// for App Services and leaves the reschedule limits out of queueAt, so these are used instead of it.
 const (
 	ClusterMaintenanceScheduleIdDescription      = "\n - The ID of the cluster maintenance record, as listed by the `couchbase-capella_cluster_maintenances` data source."
-	ClusterMaintenanceScheduleQueueAtDescription = "\n - The RFC3339 time at which the maintenance is queued to run. It cannot be in the past or outside `window`."
+	ClusterMaintenanceScheduleQueueAtDescription = "\n - The RFC3339 time at which the maintenance is queued to run. It cannot be in the past or after `window.end_date`. A time before `window.start_date` moves the start of `window` to that time."
 )
 
 // ClusterMaintenanceSchedule is the queue time of an existing cluster maintenance record.

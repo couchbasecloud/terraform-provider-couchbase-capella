@@ -32,13 +32,13 @@ The resource adopts that maintenance and, if its `queue_at` differs from `var.qu
 
 ## UPDATE
 
-Change `queue_at` in `terraform.tfvars` to another time that is not in the past and is within `window` in the `new_cluster_maintenance_schedule` output, then run `terraform apply`. The maintenance is rescheduled in place. Capella rejects the change if the maintenance is no longer pending or queued, or the time is outside the window. Changing any of the IDs replaces the resource.
+Change `queue_at` in `terraform.tfvars` to another time that is not in the past or after `window.end_date` in the `new_cluster_maintenance_schedule` output, then run `terraform apply`. The maintenance is rescheduled in place. Capella rejects the change if the maintenance is no longer pending or queued, or the time is after the window ends. A time before `window.start_date` is accepted and moves the start of the window to that time. Changing any of the IDs replaces the resource.
 
 ## ACROSS UPGRADE CYCLES
 
 Each resource manages one maintenance. When that maintenance completes, the resource keeps reading it and has nothing more to reschedule. If the maintenance no longer exists, the next refresh drops the resource from the state, and `terraform apply` fails until the configuration changes. For the next cycle, do one of the following:
 
-- Set `maintenance_id` to a new ID from `reschedulable_maintenance_ids`, and update `queue_at` in the same change. Use the new maintenance's current `queue_at` to adopt it as it is, or another time that is not in the past and is within its `window` to reschedule it. If you leave the old `queue_at`, which is normally in the past by then, `terraform apply` tries to reschedule the new maintenance to it and Capella rejects it. This replaces the resource; the old maintenance is not touched.
+- Set `maintenance_id` to a new ID from `reschedulable_maintenance_ids`, and update `queue_at` in the same change. Use the new maintenance's current `queue_at` to adopt it as it is, or another time that is not in the past or after its `window.end_date` to reschedule it. If you leave the old `queue_at`, which is normally in the past by then, `terraform apply` tries to reschedule the new maintenance to it and Capella rejects it. This replaces the resource; the old maintenance is not touched.
 - Remove the resource from the configuration.
 
 ## IMPORT

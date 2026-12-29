@@ -210,22 +210,80 @@ func TestClusterMaintenanceScheduleRead(t *testing.T) {
 }
 
 func TestClusterMaintenanceScheduleUpdate(t *testing.T) {
+	tests := []struct {
+		name            string
+		getBody         string
+		queueAt         string
+		expectedState   string
+		expectedPutBody string
+		expectedCalls   []string
+	}{
+		{
+			name:            "different queue_at sends the reschedule",
+			getBody:         testClusterMaintenanceBody,
+			queueAt:         "2026-12-12T04:00:00Z",
+			expectedCalls:   []string{http.MethodGet, http.MethodPut, http.MethodGet},
+			expectedPutBody: `{"queueAt":"2026-12-12T04:00:00Z"}`,
+			expectedState:   "queued",
+		},
+		{
+			// Capella rejects any reschedule of a completed maintenance.
+			name:          "same instant in another offset skips the PUT",
+			getBody:       strings.Replace(testClusterMaintenanceBody, `"currentState":"queued"`, `"currentState":"completed"`, 1),
+			queueAt:       "2026-12-10T08:00:00+05:30",
+			expectedCalls: []string{http.MethodGet},
+			expectedState: "completed",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			state := storedClusterMaintenanceScheduleState(t)
+			r, fake := newTestClusterMaintenanceSchedule(t, http.StatusOK, tt.getBody)
+			plan := tfsdk.Plan{Schema: ClusterMaintenanceScheduleSchema()}
+			require.False(t, plan.Set(ctx, testClusterMaintenanceScheduleModel(tt.queueAt)).HasError())
+			resp := &resource.UpdateResponse{State: state}
+
+			r.Update(ctx, resource.UpdateRequest{Plan: plan, State: state}, resp)
+
+			require.False(t, resp.Diagnostics.HasError(), resp.Diagnostics)
+			assert.Equal(t, tt.expectedCalls, fake.calls())
+			if tt.expectedPutBody != "" {
+				require.Len(t, fake.putBodies, 1)
+				assert.JSONEq(t, tt.expectedPutBody, fake.putBodies[0])
+			}
+			var got providerschema.ClusterMaintenanceSchedule
+			require.False(t, resp.State.Get(ctx, &got).HasError())
+			assert.Equal(t, tt.queueAt, got.QueueAt.ValueString(), "state must hold the planned queue_at string")
+			assert.Equal(t, tt.expectedState, got.CurrentState.ValueString())
+		})
+	}
+}
+
+func TestClusterMaintenanceScheduleUpdateReadError(t *testing.T) {
 	ctx := context.Background()
 	state := storedClusterMaintenanceScheduleState(t)
-	r, fake := newTestClusterMaintenanceSchedule(t, http.StatusOK, testClusterMaintenanceBody)
+	r, fake := newTestClusterMaintenanceSchedule(t, http.StatusNotFound, testNotFound)
 	plan := tfsdk.Plan{Schema: ClusterMaintenanceScheduleSchema()}
 	require.False(t, plan.Set(ctx, testClusterMaintenanceScheduleModel("2026-12-12T04:00:00Z")).HasError())
 	resp := &resource.UpdateResponse{State: state}
 
 	r.Update(ctx, resource.UpdateRequest{Plan: plan, State: state}, resp)
 
-	require.False(t, resp.Diagnostics.HasError(), resp.Diagnostics)
-	assert.Equal(t, []string{http.MethodPut, http.MethodGet}, fake.calls())
-	require.Len(t, fake.putBodies, 1)
-	assert.JSONEq(t, `{"queueAt":"2026-12-12T04:00:00Z"}`, fake.putBodies[0])
-	var got providerschema.ClusterMaintenanceSchedule
-	require.False(t, resp.State.Get(ctx, &got).HasError())
-	assert.Equal(t, "2026-12-12T04:00:00Z", got.QueueAt.ValueString())
+	require.True(t, resp.Diagnostics.HasError())
+	assert.Equal(t, "Error reading cluster maintenance", resp.Diagnostics.Errors()[0].Summary())
+	assert.Equal(t, []string{http.MethodGet}, fake.calls())
+	assert.True(t, resp.State.Raw.Equal(state.Raw), "a failed read must leave the state as it was")
+}
+
+// The spec's descriptions of these inputs are wrong for this resource, so they must not win. This
+// only guards against the spec when OPENAPI_SPEC_URL is set, as `make test` does.
+func TestClusterMaintenanceScheduleInputDescriptions(t *testing.T) {
+	attributes := ClusterMaintenanceScheduleSchema().Attributes
+
+	assert.Equal(t, providerschema.ClusterMaintenanceScheduleIdDescription, attributes["maintenance_id"].GetMarkdownDescription())
+	assert.Equal(t, providerschema.ClusterMaintenanceScheduleQueueAtDescription, attributes["queue_at"].GetMarkdownDescription())
 }
 
 func TestClusterMaintenanceScheduleDeleteMakesNoCall(t *testing.T) {

@@ -87,18 +87,16 @@ func (c *ClusterMaintenanceSchedule) Create(ctx context.Context, req resource.Cr
 		return
 	}
 
-	currentQueueAt, _ := current.QueueAt.ValueRFC3339Time()
-	if current.QueueAt.IsNull() || !currentQueueAt.Equal(queueAt) {
-		if current, err = c.rescheduleAndRead(ctx, IDs, plan.QueueAt, queueAt); err != nil {
-			resp.Diagnostics.AddError(
-				"Error rescheduling cluster maintenance",
-				"Could not reschedule maintenance "+maintenanceId+" of cluster "+clusterId+": "+api.ParseError(err),
-			)
-			return
-		}
+	newState, err := c.rescheduleIfMoved(ctx, IDs, current, plan.QueueAt, queueAt)
+	if err != nil {
+		resp.Diagnostics.AddError(
+			"Error rescheduling cluster maintenance",
+			"Could not reschedule maintenance "+maintenanceId+" of cluster "+clusterId+": "+api.ParseError(err),
+		)
+		return
 	}
 
-	resp.Diagnostics.Append(resp.State.Set(ctx, current)...)
+	resp.Diagnostics.Append(resp.State.Set(ctx, newState)...)
 }
 
 // Read refreshes the state with the maintenance record from Capella. A 404 means the record no
@@ -137,7 +135,8 @@ func (c *ClusterMaintenanceSchedule) Read(ctx context.Context, req resource.Read
 	resp.Diagnostics.Append(resp.State.Set(ctx, refreshedState)...)
 }
 
-// Update reschedules the maintenance to the planned queue time. Every other attribute requires replace.
+// Update reschedules the maintenance when the planned queue time is a different instant from its
+// current one. Every other attribute requires replace.
 func (c *ClusterMaintenanceSchedule) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
 	var plan providerschema.ClusterMaintenanceSchedule
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
@@ -158,7 +157,16 @@ func (c *ClusterMaintenanceSchedule) Update(ctx context.Context, req resource.Up
 	}
 	maintenanceId, clusterId := IDs[providerschema.MaintenanceId], IDs[providerschema.ClusterId]
 
-	refreshedState, err := c.rescheduleAndRead(ctx, IDs, plan.QueueAt, queueAt)
+	current, err := c.readMaintenance(ctx, IDs, plan.QueueAt)
+	if err != nil {
+		resp.Diagnostics.AddError(
+			"Error reading cluster maintenance",
+			"Could not read maintenance "+maintenanceId+" of cluster "+clusterId+": "+api.ParseError(err),
+		)
+		return
+	}
+
+	refreshedState, err := c.rescheduleIfMoved(ctx, IDs, current, plan.QueueAt, queueAt)
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"Error rescheduling cluster maintenance",
@@ -227,9 +235,15 @@ func (c *ClusterMaintenanceSchedule) readMaintenance(ctx context.Context, IDs ma
 	}, nil
 }
 
-// rescheduleAndRead moves the maintenance to queueAt, then reads it back so the state reflects what
-// Capella accepted; the reschedule returns no body.
-func (c *ClusterMaintenanceSchedule) rescheduleAndRead(ctx context.Context, IDs map[providerschema.Attr]string, planQueueAt timetypes.RFC3339, queueAt time.Time) (*providerschema.ClusterMaintenanceSchedule, error) {
+// rescheduleIfMoved returns current as it is when the maintenance is already queued at queueAt, as
+// Capella rejects any reschedule of a finished maintenance. Otherwise it moves the maintenance, then
+// reads it back so the state reflects what Capella accepted; the reschedule returns no body.
+func (c *ClusterMaintenanceSchedule) rescheduleIfMoved(ctx context.Context, IDs map[providerschema.Attr]string, current *providerschema.ClusterMaintenanceSchedule, planQueueAt timetypes.RFC3339, queueAt time.Time) (*providerschema.ClusterMaintenanceSchedule, error) {
+	currentQueueAt, _ := current.QueueAt.ValueRFC3339Time()
+	if !current.QueueAt.IsNull() && currentQueueAt.Equal(queueAt) {
+		return current, nil
+	}
+
 	cfg := api.EndpointCfg{Url: c.maintenanceURL(IDs), Method: http.MethodPut, SuccessStatus: http.StatusNoContent}
 	if _, err := c.ClientV1.ExecuteWithRetry(ctx, cfg, cluster_maintenance.RescheduleMaintenanceRequest{QueueAt: queueAt}, c.Token, nil); err != nil {
 		return nil, fmt.Errorf("%w: %w", errors.ErrExecutingRequest, err)

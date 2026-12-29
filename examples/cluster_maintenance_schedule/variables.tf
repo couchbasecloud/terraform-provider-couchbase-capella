@@ -20,5 +20,5 @@ variable "maintenance_id" {
 }
 
 variable "queue_at" {
-  description = "RFC3339 time to queue the maintenance at. It cannot be in the past or outside the maintenance window."
+  description = "RFC3339 time to queue the maintenance at. It cannot be in the past or after the maintenance window ends."
 }
