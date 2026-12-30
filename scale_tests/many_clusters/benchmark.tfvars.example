@@ -1,0 +1,35 @@
+organization_id = "<organization_id>"
+
+# Leave unset to create a project for each run.
+# project_id = "<project_id>"
+
+# cluster_count, node_count, cidr_offset and run_id are set by benchmark.py.
+
+# server_version = "8.0"
+
+cloud_provider = {
+  type   = "aws"
+  region = "us-east-1"
+}
+
+compute = {
+  cpu = 4
+  ram = 16
+}
+
+disk = {
+  type    = "gp3"
+  storage = 50
+  iops    = 3000
+}
+
+availability_type = "multi"
+
+support = {
+  plan     = "developer pro"
+  timezone = "PT"
+}
+
+# Must not overlap any cluster already in the organization.
+base_cidr             = "10.64.0.0/12"
+cluster_prefix_length = 22

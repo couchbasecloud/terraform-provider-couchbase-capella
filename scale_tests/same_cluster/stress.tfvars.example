@@ -1,0 +1,17 @@
+organization_id = "<organization_id>"
+project_id      = "<project_id>"
+
+# An existing healthy cluster that nothing else depends on.
+cluster_id = "<cluster_id>"
+
+# An App Service on that cluster. Leave unset to skip app endpoints.
+# app_service_id = "<app_service_id>"
+
+# The resource counts and run_id are set by stress.py.
+
+# Set to false to create eventing functions without deploying them.
+deploy_functions = true
+
+storage_backend  = "couchstore"
+bucket_memory_mb = 100
+bucket_replicas  = 1 # 0 on a single-node cluster
