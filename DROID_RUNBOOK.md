@@ -271,7 +271,7 @@ tests create through the provider — is pinned to one Couchbase Server version.
 to `defaultServerVersion` in `acceptance_tests/globals.go`; override it per run with:
 
 ```bash
-export TF_VAR_server_version="8.0"
+export TF_VAR_server_version="8.5"
 ```
 
 The value must be `MAJOR.MINOR`. The provider stores only the major and minor components of

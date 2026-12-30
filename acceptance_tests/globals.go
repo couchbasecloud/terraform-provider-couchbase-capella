@@ -174,5 +174,5 @@ const (
 	// defaultServerVersion is the Couchbase Server version used when TF_VAR_server_version
 	// is unset. Pinning a version keeps runs reproducible rather than silently following
 	// whatever Capella currently deploys by default.
-	defaultServerVersion = "7.6"
+	defaultServerVersion = "8.0"
 )
