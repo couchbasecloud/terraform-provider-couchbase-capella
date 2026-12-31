@@ -1,0 +1,1 @@
+terraform import couchbase-capella_cluster_maintenance_window.new_cluster_maintenance_window organization_id=<organization_id>,project_id=<project_id>,cluster_id=<cluster_id>
