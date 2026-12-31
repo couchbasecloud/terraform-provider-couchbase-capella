@@ -70,3 +70,8 @@ type MaintenanceProgress struct {
 	// CompletionPercentage is how much of the maintenance is done, from 0 to 100.
 	CompletionPercentage int64 `json:"completionPercentage"`
 }
+
+// RescheduleMaintenanceRequest moves a pending or queued maintenance to a new queue time.
+type RescheduleMaintenanceRequest struct {
+	QueueAt time.Time `json:"queueAt"`
+}

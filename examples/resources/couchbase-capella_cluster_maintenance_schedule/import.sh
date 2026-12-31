@@ -1,0 +1,1 @@
+terraform import couchbase-capella_cluster_maintenance_schedule.new_cluster_maintenance_schedule organization_id=<organization_id>,project_id=<project_id>,cluster_id=<cluster_id>,maintenance_id=<maintenance_id>
