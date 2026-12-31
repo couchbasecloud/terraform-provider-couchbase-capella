@@ -138,6 +138,7 @@ func TestCapellaProvider_UniqueTypeNames(t *testing.T) {
 		assert.True(t, seen[providerName+"_cluster_maintenance_window"])
 		assert.True(t, seen[providerName+"_app_service_self_service_upgrade"])
 		assert.True(t, seen[providerName+"_cluster_maintenance_schedule"])
+		assert.True(t, seen[providerName+"_cluster_self_service_upgrade"])
 	})
 
 	t.Run("data sources", func(t *testing.T) {
